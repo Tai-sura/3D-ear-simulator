@@ -1,10 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EAR_PARTS, EarPartId, Language, ViewMode, CameraPresetId } from '../data/earAnatomy';
-import { PathologyId } from '../data/phase2Data';
-import { EarSceneManager, ProjectedLabel, SceneStats } from '../three/EarSceneManager';
+import { AppTabId, PathologyId } from '../data/phase2Data';
+import {
+  CochleaAnchor,
+  EarSceneManager,
+  ProjectedLabel,
+  SceneStats,
+  SinglePulseState,
+} from '../three/EarSceneManager';
 
 interface EarViewportProps {
   lang: Language;
+  activeTab?: AppTabId;
   viewMode: ViewMode;
   boneVisible: boolean;
   explode: number;
@@ -13,11 +20,16 @@ interface EarViewportProps {
   frequencyHz: number;
   secondFrequencyHz?: number | null;
   soundDb?: number;
+  areaRatio?: number;
+  leverRatio?: number;
   pressureGainFactor?: number;
   pathology?: PathologyId;
   eardrumBulgeOverride?: number | null;
   highlightedParts?: EarPartId[];
   neuralVisible?: boolean;
+  showPhysicsOverlay?: boolean;
+  crystalCochlea?: boolean;
+  exaggeratedMotion?: boolean;
   labelsVisible: boolean;
   hiddenParts?: Set<EarPartId>;
   isolatedPart?: EarPartId | null;
@@ -29,6 +41,7 @@ interface EarViewportProps {
   onSelectPart: (id: EarPartId | null) => void;
   onHoverPart: (id: EarPartId | null) => void;
   onStats: (stats: SceneStats) => void;
+  onPulseUpdate?: (state: SinglePulseState) => void;
   sceneRef: React.MutableRefObject<EarSceneManager | null>;
 }
 
@@ -140,6 +153,7 @@ function deconflictLabels(
 
 export const EarViewport: React.FC<EarViewportProps> = ({
   lang,
+  activeTab = 'anatomy',
   viewMode,
   boneVisible,
   explode,
@@ -148,11 +162,16 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   frequencyHz,
   secondFrequencyHz = null,
   soundDb = 65,
+  areaRatio = 20,
+  leverRatio = 1.3,
   pressureGainFactor = 1.0,
   pathology = 'normal',
   eardrumBulgeOverride = null,
   highlightedParts = [],
   neuralVisible = true,
+  showPhysicsOverlay = true,
+  crystalCochlea = true,
+  exaggeratedMotion = true,
   labelsVisible,
   hiddenParts,
   isolatedPart = null,
@@ -164,10 +183,14 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   onSelectPart,
   onHoverPart,
   onStats,
+  onPulseUpdate,
   sceneRef,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const onPulseRef = useRef(onPulseUpdate);
+  onPulseRef.current = onPulseUpdate;
   const [labels, setLabels] = useState<ProjectedLabel[]>([]);
+  const [cochleaAnchors, setCochleaAnchors] = useState<CochleaAnchor[]>([]);
   const [dims, setDims] = useState({ w: 1200, h: 800 });
 
   useEffect(() => {
@@ -185,6 +208,8 @@ export const EarViewport: React.FC<EarViewportProps> = ({
       onHover: onHoverPart,
       onStats,
       onLabels: (proj) => setLabels(proj),
+      onCochleaAnchors: (anchors) => setCochleaAnchors(anchors),
+      onPulseUpdate: (st) => onPulseRef.current?.(st),
       initialQuality,
       initialMotion,
     });
@@ -259,6 +284,26 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   useEffect(() => {
     sceneRef.current?.setIsolatedPart(isolatedPart ?? null);
   }, [isolatedPart]);
+
+  useEffect(() => {
+    sceneRef.current?.setActiveTab(activeTab);
+  }, [activeTab]);
+
+  useEffect(() => {
+    sceneRef.current?.setMechanicsParams(areaRatio, leverRatio);
+  }, [areaRatio, leverRatio]);
+
+  useEffect(() => {
+    sceneRef.current?.setShowPhysicsOverlay(showPhysicsOverlay);
+  }, [showPhysicsOverlay]);
+
+  useEffect(() => {
+    sceneRef.current?.setCrystalCochlea(crystalCochlea);
+  }, [crystalCochlea]);
+
+  useEffect(() => {
+    sceneRef.current?.setExaggeratedMotion(exaggeratedMotion);
+  }, [exaggeratedMotion]);
 
   const placedLabels = useMemo(
     () => (labelsVisible ? deconflictLabels(labels, dims.w, dims.h, inspectorCollapsed) : []),
@@ -351,6 +396,78 @@ export const EarViewport: React.FC<EarViewportProps> = ({
             </button>
           );
         })}
+
+      {/* 3D Cochlea Base/Apex Anchors in Pitch Map Tab */}
+      {activeTab === 'cochlea' && cochleaAnchors.some((a) => a.visible) && dims.w >= 480 && (
+        <>
+          <svg
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              pointerEvents: 'none',
+              zIndex: 6,
+            }}
+          >
+            {cochleaAnchors
+              .filter((a) => a.visible)
+              .map((a) => {
+                const dx = a.id === 'base' ? -68 : 66;
+                const dy = a.id === 'base' ? 54 : -58;
+                const lx = Math.min(Math.max(a.x + dx, 74), dims.w - 74);
+                const ly = Math.min(Math.max(a.y + dy, 42), dims.h - 68);
+                const col = a.id === 'base' ? '#38bdf8' : '#fbbf24';
+                return (
+                  <g key={a.id}>
+                    <line x1={a.x} y1={a.y} x2={lx} y2={ly} stroke={col} strokeWidth="1.4" strokeDasharray="3 2" opacity="0.88" />
+                    <circle cx={a.x} cy={a.y} r="4" fill={col} stroke="#060a12" strokeWidth="1.2" />
+                  </g>
+                );
+              })}
+          </svg>
+          {cochleaAnchors
+            .filter((a) => a.visible)
+            .map((a) => {
+              const dx = a.id === 'base' ? -68 : 66;
+              const dy = a.id === 'base' ? 54 : -58;
+              const lx = Math.min(Math.max(a.x + dx, 74), dims.w - 74);
+              const ly = Math.min(Math.max(a.y + dy, 42), dims.h - 68);
+              const isBase = a.id === 'base';
+              return (
+                <div
+                  key={a.id}
+                  className="mono"
+                  style={{
+                    position: 'absolute',
+                    left: `${lx}px`,
+                    top: `${ly}px`,
+                    transform: 'translate(-50%, -50%)',
+                    zIndex: 7,
+                    pointerEvents: 'none',
+                    padding: '3px 7px',
+                    borderRadius: '5px',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    color: isBase ? '#e0f2fe' : '#fef3c7',
+                    background: isBase ? 'rgba(14, 116, 144, 0.88)' : 'rgba(146, 64, 14, 0.88)',
+                    border: `1px solid ${isBase ? 'rgba(56, 189, 248, 0.8)' : 'rgba(251, 191, 36, 0.8)'}`,
+                    backdropFilter: 'blur(4px)',
+                  }}
+                >
+                  {isBase
+                    ? lang === 'zh'
+                      ? 'Base 基部 · 高頻'
+                      : 'Base · High f'
+                    : lang === 'zh'
+                    ? 'Apex 頂部 · 低頻'
+                    : 'Apex · Low f'}
+                </div>
+              );
+            })}
+        </>
+      )}
 
       {/* Narrow-viewport single-pill caption fallback */}
       {compactCaptionMeta && (

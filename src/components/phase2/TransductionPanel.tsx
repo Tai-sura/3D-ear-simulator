@@ -7,6 +7,7 @@ import {
   PathologyId,
   TransductionStageType,
 } from '../../data/phase2Data';
+import type { SinglePulseState } from '../../three/EarSceneManager';
 
 interface TransductionPanelProps {
   lang: Language;
@@ -16,6 +17,10 @@ interface TransductionPanelProps {
   pathology: PathologyId;
   motionEnabled: boolean;
   teachMode?: boolean;
+  pulseState?: SinglePulseState;
+  exaggeratedMotion?: boolean;
+  onToggleExaggeratedMotion?: () => void;
+  onTriggerSinglePulse?: () => void;
   onHighlightParts: (ids: EarPartId[], preset?: CameraPresetId) => void;
 }
 
@@ -61,6 +66,10 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
   pathology,
   motionEnabled,
   teachMode = false,
+  pulseState,
+  exaggeratedMotion = true,
+  onToggleExaggeratedMotion,
+  onTriggerSinglePulse,
   onHighlightParts,
 }) => {
   const [syllabusTrack, setSyllabusTrack] = useState<'physics' | 'biology'>('physics');
@@ -71,6 +80,8 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
 
   const steps = syllabusTrack === 'physics' ? PHYSICS_TRANSDUCTION_STEPS : BIOLOGY_TRANSDUCTION_STEPS;
   const activeStep = steps[Math.min(stepIdx, steps.length - 1)];
+  const focusStage: TransductionStageType =
+    pulseState?.active && pulseState.stage ? pulseState.stage : activeStep.stageType;
 
   useEffect(() => {
     onHighlightParts(activeStep.highlightParts, activeStep.cameraPreset);
@@ -159,26 +170,41 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
         nihlAtten *
         dbNorm;
 
-      const labels = [
+      const labels: { stage: TransductionStageType; yMid: number; color: string; title: string }[] = [
         {
+          stage: 'acoustic',
           yMid: rowH * 0.5,
           color: '#38bdf8',
           title: lang === 'zh' ? '① 聲波氣壓 ΔP(t)' : '1. Acoustic ΔP(t)',
         },
         {
+          stage: 'mechanical',
           yMid: rowH * 1.5,
           color: '#fbbf24',
           title: lang === 'zh' ? `② 聽小骨機械振動 (${pressureGain.toFixed(1)}×)` : `2. Mechanical (${pressureGain.toFixed(1)}×)`,
         },
         {
+          stage: 'electrical',
           yMid: rowH * 2.5,
           color: '#34d399',
           title: lang === 'zh' ? '③ 聽神經電訊號脈衝' : '3. Electrical Nerve Impulses',
         },
       ];
 
+      const activeRowIdx =
+        focusStage === 'acoustic' ? 0 : focusStage === 'mechanical' || focusStage === 'fluid' ? 1 : 2;
+      ctx.fillStyle =
+        activeRowIdx === 0
+          ? 'rgba(56, 189, 248, 0.08)'
+          : activeRowIdx === 1
+          ? 'rgba(251, 191, 36, 0.08)'
+          : 'rgba(52, 211, 153, 0.08)';
+      ctx.fillRect(0, activeRowIdx * rowH, cssW, rowH);
+
+      ctx.save();
+      ctx.globalAlpha = activeRowIdx === 0 ? 1.0 : 0.48;
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = activeRowIdx === 0 ? 2.4 : 1.5;
       ctx.beginPath();
       for (let x = 0; x <= cssW; x += 2) {
         const u = x / cssW;
@@ -187,9 +213,12 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
+      ctx.restore();
 
+      ctx.save();
+      ctx.globalAlpha = activeRowIdx === 1 ? 1.0 : 0.48;
       ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = activeRowIdx === 1 ? 2.5 : 1.6;
       ctx.beginPath();
       for (let x = 0; x <= cssW; x += 2) {
         const u = x / cssW;
@@ -199,9 +228,12 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
+      ctx.restore();
 
+      ctx.save();
+      ctx.globalAlpha = activeRowIdx === 2 ? 1.0 : 0.48;
       ctx.strokeStyle = '#34d399';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = activeRowIdx === 2 ? 2.3 : 1.5;
       ctx.beginPath();
       const spikeCount = Math.max(2, Math.round(3 + elecStrength * 8));
       for (let x = 0; x <= cssW; x += 1.5) {
@@ -219,12 +251,27 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
+      ctx.restore();
+
+      // Traveling sync scanline showing phase handoff across channels
+      const scanX = ((phase * 28) % cssW + cssW) % cssW;
+      ctx.strokeStyle = pulseState?.active ? 'rgba(253, 224, 71, 0.55)' : 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = pulseState?.active ? 1.6 : 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(scanX, 0);
+      ctx.lineTo(scanX, cssH);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
       ctx.font = '600 10.5px Inter, sans-serif';
-      for (const lb of labels) {
+      for (let idx = 0; idx < labels.length; idx++) {
+        const lb = labels[idx];
+        ctx.globalAlpha = idx === activeRowIdx ? 1.0 : 0.65;
         ctx.fillStyle = lb.color;
         ctx.fillText(lb.title, 8, lb.yMid - rowH * 0.26);
       }
+      ctx.globalAlpha = 1.0;
       ctx.restore();
 
       if (motionEnabled) {
@@ -236,7 +283,7 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [frequencyHz, soundDb, pressureGain, pathology, motionEnabled, lang]);
+  }, [frequencyHz, soundDb, pressureGain, pathology, motionEnabled, lang, focusStage, pulseState?.active]);
 
   const showDetails = !teachMode || revealedInTeach;
 
@@ -307,6 +354,105 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
             <span>{autoPlay ? (lang === 'zh' ? '暫停導覽' : 'Pause') : lang === 'zh' ? '自動導覽' : 'Auto Tour'}</span>
           </button>
         </div>
+      </div>
+
+      {/* Single-Pulse 4-Color Relay + Exaggerated Teaching Amplitude Strip */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+        <button
+          onClick={() => onTriggerSinglePulse?.()}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '5px',
+            padding: '5px 10px',
+            borderRadius: '6px',
+            fontSize: '11px',
+            fontWeight: 700,
+            cursor: 'pointer',
+            color: pulseState?.active ? '#060a12' : '#fef08a',
+            background: pulseState?.active
+              ? 'linear-gradient(90deg, #38bdf8, #fbbf24, #2dd4bf, #fde047)'
+              : 'rgba(217, 119, 6, 0.26)',
+            border: '1px solid rgba(251, 191, 36, 0.55)',
+          }}
+        >
+          <Zap size={12} />
+          <span>
+            {pulseState?.active
+              ? lang === 'zh'
+                ? '能量脈衝追蹤中…'
+                : 'Tracing Pulse...'
+              : lang === 'zh'
+              ? '發射單發脈衝（四色追蹤）'
+              : 'Fire Single Pulse Trace'}
+          </span>
+        </button>
+
+        {onToggleExaggeratedMotion && (
+          <button
+            onClick={onToggleExaggeratedMotion}
+            style={{
+              padding: '4px 8px',
+              borderRadius: '5px',
+              fontSize: '10.5px',
+              cursor: 'pointer',
+              color: exaggeratedMotion ? '#5eead4' : '#94a3b8',
+              background: exaggeratedMotion ? 'rgba(13, 148, 136, 0.28)' : 'rgba(15, 23, 42, 0.65)',
+              border: `1px solid ${exaggeratedMotion ? 'rgba(45, 212, 191, 0.5)' : 'rgba(148, 163, 184, 0.2)'}`,
+            }}
+          >
+            {lang === 'zh'
+              ? exaggeratedMotion
+                ? '教學放大振幅 2.2×：開'
+                : '教學放大振幅：關'
+              : exaggeratedMotion
+              ? 'Teach Amp 2.2×: On'
+              : 'Teach Amp: 1×'}
+          </button>
+        )}
+      </div>
+
+      {/* 4-Stage Live Energy Relay Bar */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '4px' }}>
+        {(['acoustic', 'mechanical', 'fluid', 'electrical'] as TransductionStageType[]).map((st, idx) => {
+          const b = STAGE_BADGE[st];
+          const isLit = focusStage === st;
+          const shortTxt =
+            st === 'acoustic'
+              ? lang === 'zh'
+                ? '① 聲波'
+                : '1. Sound'
+              : st === 'mechanical'
+              ? lang === 'zh'
+                ? '② 機械'
+                : '2. Mech'
+              : st === 'fluid'
+              ? lang === 'zh'
+                ? '③ 液體'
+                : '3. Fluid'
+              : lang === 'zh'
+              ? '④ 電→腦'
+              : '4. Brain';
+          return (
+            <div
+              key={idx}
+              className="mono"
+              style={{
+                textAlign: 'center',
+                padding: '4px 3px',
+                borderRadius: '5px',
+                fontSize: '10px',
+                fontWeight: isLit ? 700 : 500,
+                color: isLit ? b.color : '#64748b',
+                background: isLit ? b.bg : 'rgba(15, 23, 42, 0.55)',
+                border: `1px solid ${isLit ? b.border : 'rgba(148, 163, 184, 0.14)'}`,
+                transition: 'all 150ms ease',
+              }}
+            >
+              {shortTxt}
+            </div>
+          );
+        })}
       </div>
 
       {/* Live 3-Channel Signal Oscilloscope */}

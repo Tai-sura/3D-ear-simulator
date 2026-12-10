@@ -17,10 +17,26 @@ import {
   ViewMode,
 } from '../data/earAnatomy';
 import {
+  AppTabId,
   PATHOLOGIES,
   PathologyId,
   freqToBasilarNorm,
 } from '../data/phase2Data';
+
+export type PulseStage = 'acoustic' | 'mechanical' | 'fluid' | 'electrical';
+
+export interface CochleaAnchor {
+  id: 'base' | 'apex';
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+export interface SinglePulseState {
+  active: boolean;
+  progress: number;
+  stage: PulseStage | null;
+}
 
 export interface ProjectedLabel {
   id: EarPartId;
@@ -124,6 +140,10 @@ declare global {
       setSecondFrequency: (hz: number | null) => void;
       setPressureGainFactor: (factor: number) => void;
       setSoundDb: (db: number) => void;
+      setActiveTab: (tab: AppTabId) => void;
+      setShowPhysicsOverlay: (show: boolean) => void;
+      setCrystalCochlea: (enabled: boolean) => void;
+      triggerSinglePulse: () => void;
       getPerfInfo: () => PerfInfo;
     };
   }
@@ -152,6 +172,7 @@ export class EarSceneManager {
   private explodeAmount = 0;
   private selectedId: EarPartId | null = null;
   private hoveredId: EarPartId | null = null;
+  private activeTab: AppTabId = 'anatomy';
 
   private qualityTier: QualityTier;
   private reducedMotion: boolean;
@@ -160,12 +181,21 @@ export class EarSceneManager {
   private frequencyHz = 1000;
   private secondFrequencyHz: number | null = null;
   private soundDb = 65;
+  private areaRatio = 20;
+  private leverRatio = 1.3;
   private pressureGainFactor = 1.0;
   private pathology: PathologyId = 'normal';
   private eardrumBulgeOverride: number | null = null;
   private highlightedParts = new Set<EarPartId>();
   private neuralVisible = true;
   private labelsVisible = true;
+  private showPhysicsOverlay = true;
+  private crystalCochlea = true;
+  private exaggeratedMotion = true;
+  private singlePulseActive = false;
+  private singlePulseProgress = 0;
+  private lastPulseStage: PulseStage | null = null;
+  private lastPulseEmitAt = 0;
 
   private timer = new THREE.Timer();
   private simTime = 0;
@@ -174,6 +204,11 @@ export class EarSceneManager {
   private isPointerDown = false;
   private pointerDownPos = { x: 0, y: 0 };
   private tmpLabelVec = new THREE.Vector3();
+  private tmpColor = new THREE.Color();
+  private tmpColorRare = new THREE.Color(0x1d4ed8);
+  private tmpColorComp = new THREE.Color(0x7dd3fc);
+  private tmpColorHot = new THREE.Color(0xfef08a);
+  private tmpObj = new THREE.Object3D();
 
   private cameraAnim: {
     active: boolean;
@@ -186,9 +221,32 @@ export class EarSceneManager {
   } | null = null;
 
   private waveRings: THREE.Mesh[] = [];
+  private airParticles: THREE.InstancedMesh | null = null;
+  private airParticleBase: { x: number; y: number; z: number; u: number }[] = [];
   private waveGroup = new THREE.Group();
   private neuralPulses: THREE.Mesh[] = [];
   private neuralGroup = new THREE.Group();
+  private cortexNodeGroup = new THREE.Group();
+  private cortexCoreMesh: THREE.Mesh | null = null;
+  private cortexHaloMesh: THREE.Mesh | null = null;
+  private audNerveStartW = new THREE.Vector3(0.68, 0.08, 0.14);
+  private audNerveEndW = new THREE.Vector3(1.52, 0.08, 0.14);
+  private windowArrowsGroup = new THREE.Group();
+  private ovalArrow: THREE.Group | null = null;
+  private roundArrow: THREE.Group | null = null;
+  private ovalBasePos = new THREE.Vector3();
+  private roundBasePos = new THREE.Vector3();
+  private pressureOverlayGroup = new THREE.Group();
+  private pivotSphere: THREE.Mesh | null = null;
+  private leverDrumLine: THREE.Line | null = null;
+  private leverOvalLine: THREE.Line | null = null;
+  private fDrumArrow: THREE.Group | null = null;
+  private fOvalArrow: THREE.Group | null = null;
+  private drumBasePos = new THREE.Vector3();
+  private pivotBasePos = new THREE.Vector3();
+  private cochleaBaseAnchorLocal = new THREE.Vector3(0.60, 0.12, 0.14);
+  private cochleaApexAnchorLocal = new THREE.Vector3(0.84, 0.12, 0.19);
+  private crystalCochleaMat: THREE.MeshPhysicalMaterial | null = null;
   private boneConductionRings: THREE.Mesh[] = [];
   private boneConductionGroup = new THREE.Group();
   private dustMotes: THREE.Points | null = null;
@@ -220,6 +278,8 @@ export class EarSceneManager {
   private onHoverCallback?: (id: EarPartId | null) => void;
   private onStatsCallback?: (stats: SceneStats) => void;
   private onLabelsCallback?: (labels: ProjectedLabel[]) => void;
+  private onCochleaAnchorsCallback?: (anchors: CochleaAnchor[]) => void;
+  private onPulseUpdateCallback?: (state: SinglePulseState) => void;
 
   private resizeObserver: ResizeObserver;
   private disposed = false;
@@ -231,6 +291,8 @@ export class EarSceneManager {
       onHover?: (id: EarPartId | null) => void;
       onStats?: (stats: SceneStats) => void;
       onLabels?: (labels: ProjectedLabel[]) => void;
+      onCochleaAnchors?: (anchors: CochleaAnchor[]) => void;
+      onPulseUpdate?: (state: SinglePulseState) => void;
       initialQuality?: QualityTier;
       initialMotion?: boolean;
     }
@@ -240,6 +302,8 @@ export class EarSceneManager {
     this.onHoverCallback = callbacks.onHover;
     this.onStatsCallback = callbacks.onStats;
     this.onLabelsCallback = callbacks.onLabels;
+    this.onCochleaAnchorsCallback = callbacks.onCochleaAnchors;
+    this.onPulseUpdateCallback = callbacks.onPulseUpdate;
 
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
@@ -490,17 +554,61 @@ export class EarSceneManager {
   }
 
   private setupAcousticWaveRings(): void {
-    const ringGeo = new THREE.TorusGeometry(0.084, 0.0045, 10, 36);
-    ringGeo.rotateY(Math.PI / 2);
-    for (let i = 0; i < 4; i++) {
+    // 1. Longitudinal compression-rarefaction air particles inside auditory canal (InstancedMesh)
+    const nSlices = 12;
+    const perSlice = 9;
+    const totalCount = nSlices * perSlice;
+    const pGeo = new THREE.SphereGeometry(0.0068, 8, 8);
+    const pMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.90,
+      depthWrite: false,
+    });
+    const inst = new THREE.InstancedMesh(pGeo, pMat, totalCount);
+    inst.userData.noAO = true;
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+
+    this.airParticleBase = [];
+    let idx = 0;
+    for (let ix = 0; ix < nSlices; ix++) {
+      const u = ix / (nSlices - 1);
+      const x0 = THREE.MathUtils.lerp(-0.82, 0.02, u);
+      const cy = -0.062 + Math.sin(u * Math.PI) * 0.036;
+      const cz = THREE.MathUtils.lerp(-0.22, -0.145, u);
+      for (let k = 0; k < perSlice; k++) {
+        const ringLayer = k === 0 ? 0 : k <= 4 ? 0.024 : 0.048;
+        const ang = k === 0 ? 0 : ((k - 1) * Math.PI * 2) / (k <= 4 ? 4 : 4) + ix * 0.35;
+        const y0 = cy + Math.sin(ang) * ringLayer;
+        const z0 = cz + Math.cos(ang) * ringLayer * 0.86;
+        this.airParticleBase.push({ x: x0, y: y0, z: z0, u });
+        this.tmpObj.position.set(x0, y0, z0);
+        this.tmpObj.scale.setScalar(1);
+        this.tmpObj.updateMatrix();
+        inst.setMatrixAt(idx, this.tmpObj.matrix);
+        inst.setColorAt(idx, this.tmpColorComp);
+        idx++;
+      }
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    this.airParticles = inst;
+    this.waveGroup.add(inst);
+
+    // 2. Outer pinna funnel wave rings guiding energy into the lateral meatus
+    const funnelRadii = [0.132, 0.108, 0.086];
+    for (let i = 0; i < funnelRadii.length; i++) {
+      const ringGeo = new THREE.TorusGeometry(funnelRadii[i], 0.0038, 8, 32);
+      ringGeo.rotateY(Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.42,
         depthWrite: false,
       });
       const ring = new THREE.Mesh(ringGeo, mat);
-      ring.position.set(-0.68 + i * 0.21, -0.055, -0.14);
+      ring.position.set(-1.02 + i * 0.12, -0.065, -0.22);
       ring.userData.noAO = true;
       this.waveGroup.add(ring);
       this.waveRings.push(ring);
@@ -511,16 +619,17 @@ export class EarSceneManager {
   }
 
   private setupNeuralImpulses(): void {
-    const geo = new THREE.SphereGeometry(0.017, 10, 10);
-    for (let i = 0; i < 6; i++) {
+    const geo = new THREE.SphereGeometry(0.0115, 10, 8);
+    geo.scale(2.8, 0.65, 0.65);
+    for (let i = 0; i < 9; i++) {
       const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? 0x38bdf8 : 0xfde047,
+        color: i % 2 === 0 ? 0xfde047 : 0xc084fc,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
         depthWrite: false,
       });
       const orb = new THREE.Mesh(geo, mat);
-      orb.position.set(0.8 + i * 0.12, 0.08, 0.16);
+      orb.position.set(0.75 + i * 0.09, 0.08, 0.14);
       orb.userData.noAO = true;
       this.neuralGroup.add(orb);
       this.neuralPulses.push(orb);
@@ -528,6 +637,52 @@ export class EarSceneManager {
     this.neuralGroup.userData.noAO = true;
     this.neuralGroup.visible = this.motionEnabled && this.neuralVisible;
     this.scene.add(this.neuralGroup);
+
+    // Auditory cortex terminal node at medial exit of CN VIII
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xc084fc,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    });
+    this.cortexCoreMesh = new THREE.Mesh(new THREE.SphereGeometry(0.044, 16, 16), coreMat);
+    this.cortexCoreMesh.userData.noAO = true;
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    });
+    this.cortexHaloMesh = new THREE.Mesh(new THREE.SphereGeometry(0.092, 16, 16), haloMat);
+    this.cortexHaloMesh.userData.noAO = true;
+    this.cortexNodeGroup.add(this.cortexCoreMesh);
+    this.cortexNodeGroup.add(this.cortexHaloMesh);
+    this.cortexNodeGroup.position.set(1.64, 0.08, 0.14);
+    this.cortexNodeGroup.userData.noAO = true;
+    this.cortexNodeGroup.visible = false;
+    this.scene.add(this.cortexNodeGroup);
+  }
+
+  private createVectorArrow(colorHex: number, shaftLen: number, radius = 0.011): THREE.Group {
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+    });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, shaftLen, 12), mat);
+    shaft.rotation.z = -Math.PI / 2;
+    shaft.position.x = shaftLen * 0.5;
+    shaft.userData.noAO = true;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(radius * 2.4, radius * 5.2, 14), mat);
+    head.rotation.z = -Math.PI / 2;
+    head.position.x = shaftLen + radius * 2.3;
+    head.userData.noAO = true;
+    grp.add(shaft);
+    grp.add(head);
+    grp.userData.noAO = true;
+    return grp;
   }
 
   private setupBoneConductionRings(): void {
@@ -625,6 +780,8 @@ export class EarSceneManager {
       mat.clearcoatRoughness = 0.18;
     } else if (id === 'Basilar_Membrane') {
       this.injectBasilarWaveShader(mat);
+    } else if (id === 'Hair_Cells_Organ') {
+      this.injectHairCellsShader(mat);
     }
 
     return mat;
@@ -771,6 +928,21 @@ export class EarSceneManager {
       });
 
       this.scene.add(gltf.scene);
+
+      this.crystalCochleaMat = new THREE.MeshPhysicalMaterial({
+        color: 0xbae6fd,
+        roughness: 0.08,
+        metalness: 0.02,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+
+      this.buildSpiralLookupAndAnchors();
+      this.buildMechanicOverlays();
       this.applyVisibilityAndMaterials();
       this.applyExplode(this.explodeAmount);
 
@@ -791,6 +963,174 @@ export class EarSceneManager {
     }
   }
 
+  private buildSpiralLookupAndAnchors(): void {
+    const basilar = this.parts.get('Basilar_Membrane');
+    const hairCells = this.parts.get('Hair_Cells_Organ');
+    const bins = 32;
+    const sumPts = Array.from({ length: bins }, () => new THREE.Vector3());
+    const counts = new Int32Array(bins);
+
+    if (basilar) {
+      const pos = basilar.mesh.geometry.getAttribute('position');
+      const uv = basilar.mesh.geometry.getAttribute('uv');
+      if (pos && uv) {
+        for (let i = 0; i < pos.count; i++) {
+          const u = THREE.MathUtils.clamp(uv.getX(i), 0, 1);
+          const b = Math.min(bins - 1, Math.floor(u * bins));
+          sumPts[b].x += pos.getX(i);
+          sumPts[b].y += pos.getY(i);
+          sumPts[b].z += pos.getZ(i);
+          counts[b] += 1;
+        }
+      }
+    }
+
+    const curvePts: { pos: THREE.Vector3; u: number }[] = [];
+    for (let b = 0; b < bins; b++) {
+      if (counts[b] > 0) {
+        curvePts.push({
+          pos: sumPts[b].clone().divideScalar(counts[b]),
+          u: (b + 0.5) / bins,
+        });
+      }
+    }
+
+    if (curvePts.length >= 2) {
+      this.cochleaBaseAnchorLocal.copy(curvePts[0].pos);
+      this.cochleaApexAnchorLocal.copy(curvePts[curvePts.length - 1].pos);
+    }
+
+    if (hairCells) {
+      const hPos = hairCells.mesh.geometry.getAttribute('position');
+      if (hPos) {
+        const spiralArr = new Float32Array(hPos.count);
+        const v = new THREE.Vector3();
+        for (let i = 0; i < hPos.count; i++) {
+          v.set(hPos.getX(i), hPos.getY(i), hPos.getZ(i));
+          let bestU = 0.5;
+          let bestDist = Infinity;
+          for (let j = 0; j < curvePts.length; j++) {
+            const d2 = v.distanceToSquared(curvePts[j].pos);
+            if (d2 < bestDist) {
+              bestDist = d2;
+              bestU = curvePts[j].u;
+            }
+          }
+          spiralArr[i] = bestU;
+        }
+        hairCells.mesh.geometry.setAttribute('aSpiralU', new THREE.BufferAttribute(spiralArr, 1));
+      }
+    }
+  }
+
+  private buildMechanicOverlays(): void {
+    const getWorldBox = (id: EarPartId): THREE.Box3 | null => {
+      const p = this.parts.get(id);
+      if (!p) return null;
+      return new THREE.Box3().setFromObject(p.mesh);
+    };
+    const boxCenter = (b: THREE.Box3): THREE.Vector3 => b.getCenter(new THREE.Vector3());
+
+    this.scene.updateMatrixWorld(true);
+
+    const ovalBox = getWorldBox('Oval_Window');
+    const roundBox = getWorldBox('Round_Window');
+    const drumBox = getWorldBox('Eardrum');
+    const malleusBox = getWorldBox('Malleus');
+    const incusBox = getWorldBox('Incus');
+    const audNerveBox = getWorldBox('Auditory_Nerve');
+
+    if (audNerveBox) {
+      const ac = boxCenter(audNerveBox);
+      this.audNerveStartW.set(audNerveBox.min.x + 0.06, ac.y, ac.z);
+      this.audNerveEndW.set(audNerveBox.max.x - 0.04, ac.y, ac.z);
+      this.cortexNodeGroup.position.set(audNerveBox.max.x + 0.05, ac.y, ac.z);
+    }
+
+    // Oval / Round anti-phase pressure-release arrows (world space)
+    if (ovalBox && roundBox) {
+      this.ovalBasePos.copy(boxCenter(ovalBox)).add(new THREE.Vector3(-0.17, 0.0, 0.0));
+      this.roundBasePos.copy(boxCenter(roundBox)).add(new THREE.Vector3(0.02, 0.0, 0.0));
+
+      this.ovalArrow = this.createVectorArrow(0x5eead4, 0.14, 0.011);
+      this.ovalArrow.position.copy(this.ovalBasePos);
+      this.windowArrowsGroup.add(this.ovalArrow);
+
+      this.roundArrow = this.createVectorArrow(0xfbbf24, 0.13, 0.010);
+      this.roundArrow.rotation.y = Math.PI;
+      this.roundArrow.position.copy(this.roundBasePos);
+      this.windowArrowsGroup.add(this.roundArrow);
+
+      this.windowArrowsGroup.userData.noAO = true;
+      this.windowArrowsGroup.visible = false;
+      this.scene.add(this.windowArrowsGroup);
+    }
+
+    // Middle-ear lever pivot, arm lines & 3D force vector arrows (world space, depthTest: false so never occluded)
+    if (drumBox && ovalBox && malleusBox && incusBox) {
+      this.drumBasePos.copy(boxCenter(drumBox));
+      const ovalCenterW = boxCenter(ovalBox);
+      const malHeadW = boxCenter(malleusBox);
+      malHeadW.y = malleusBox.max.y - 0.06;
+      const incHeadW = boxCenter(incusBox);
+      incHeadW.y = incusBox.max.y - 0.06;
+      this.pivotBasePos.copy(malHeadW).lerp(incHeadW, 0.5);
+
+      this.pivotSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.028, 16, 16),
+        new THREE.MeshBasicMaterial({
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.96,
+          depthTest: false,
+          depthWrite: false,
+        })
+      );
+      this.pivotSphere.position.copy(this.pivotBasePos);
+      this.pivotSphere.renderOrder = 14;
+      this.pivotSphere.userData.noAO = true;
+      this.pressureOverlayGroup.add(this.pivotSphere);
+
+      const drumArmGeo = new THREE.BufferGeometry().setFromPoints([this.pivotBasePos, this.drumBasePos]);
+      this.leverDrumLine = new THREE.Line(
+        drumArmGeo,
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95, depthTest: false })
+      );
+      this.leverDrumLine.renderOrder = 13;
+      this.leverDrumLine.userData.noAO = true;
+      this.pressureOverlayGroup.add(this.leverDrumLine);
+
+      const ovalArmGeo = new THREE.BufferGeometry().setFromPoints([this.pivotBasePos, ovalCenterW]);
+      this.leverOvalLine = new THREE.Line(
+        ovalArmGeo,
+        new THREE.LineBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.95, depthTest: false })
+      );
+      this.leverOvalLine.renderOrder = 13;
+      this.leverOvalLine.userData.noAO = true;
+      this.pressureOverlayGroup.add(this.leverOvalLine);
+
+      this.fDrumArrow = this.createVectorArrow(0x38bdf8, 0.18, 0.013);
+      this.fDrumArrow.position.copy(this.drumBasePos).add(new THREE.Vector3(-0.26, 0.0, 0.0));
+      this.fDrumArrow.traverse((c) => {
+        c.renderOrder = 14;
+        if (c instanceof THREE.Mesh && c.material instanceof THREE.Material) c.material.depthTest = false;
+      });
+      this.pressureOverlayGroup.add(this.fDrumArrow);
+
+      this.fOvalArrow = this.createVectorArrow(0xfbbf24, 0.20, 0.014);
+      this.fOvalArrow.position.copy(ovalCenterW).add(new THREE.Vector3(-0.22, 0.0, 0.0));
+      this.fOvalArrow.traverse((c) => {
+        c.renderOrder = 14;
+        if (c instanceof THREE.Mesh && c.material instanceof THREE.Material) c.material.depthTest = false;
+      });
+      this.pressureOverlayGroup.add(this.fOvalArrow);
+
+      this.pressureOverlayGroup.userData.noAO = true;
+      this.pressureOverlayGroup.visible = false;
+      this.scene.add(this.pressureOverlayGroup);
+    }
+  }
+
   private injectBasilarWaveShader(mat: THREE.MeshPhysicalMaterial): void {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPeakU = this.basilarUniforms.uPeakU;
@@ -799,6 +1139,13 @@ export class EarSceneManager {
       shader.uniforms.uActive = this.basilarUniforms.uActive;
       shader.uniforms.uDualActive = this.basilarUniforms.uDualActive;
       shader.uniforms.uNihl = this.basilarUniforms.uNihl;
+
+      const bekFn = `
+        float bekEnv(float u, float pk) {
+          float d = u - pk;
+          return d <= 0.0 ? exp(-pow(d / 0.18, 2.0)) : exp(-pow(d / 0.055, 2.0));
+        }
+      `;
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -810,18 +1157,19 @@ export class EarSceneManager {
            uniform float uPhase;
            uniform float uActive;
            uniform float uDualActive;
-           uniform float uNihl;`
+           uniform float uNihl;
+           ${bekFn}`
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
            vEarUv = uv;
            float basalMask = mix(1.0, smoothstep(0.24, 0.44, uv.x), uNihl);
-           float env = exp(-pow((uv.x - uPeakU) / 0.14, 2.0));
-           float ripple = sin(uv.x * 42.0 - uPhase) * env;
-           float env2 = exp(-pow((uv.x - uPeakU2) / 0.14, 2.0));
+           float env = bekEnv(uv.x, uPeakU);
+           float ripple = sin(uv.x * 44.0 - uPhase) * env;
+           float env2 = bekEnv(uv.x, uPeakU2);
            float ripple2 = sin(uv.x * 24.0 - uPhase * 0.72) * env2 * uDualActive;
-           transformed.y += (ripple + ripple2) * 0.012 * uActive * basalMask;`
+           transformed.y += (ripple + ripple2) * 0.022 * uActive * basalMask;`
         );
 
       shader.fragmentShader = shader.fragmentShader
@@ -834,24 +1182,89 @@ export class EarSceneManager {
            uniform float uPhase;
            uniform float uActive;
            uniform float uDualActive;
-           uniform float uNihl;`
+           uniform float uNihl;
+           ${bekFn}`
         )
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
            float fMask = mix(1.0, smoothstep(0.24, 0.44, vEarUv.x), uNihl);
-           float peakEnv = exp(-pow((vEarUv.x - uPeakU) / 0.12, 2.0));
-           float pulseWave = 0.65 + 0.35 * sin(vEarUv.x * 36.0 - uPhase);
-           vec3 peakGlow = mix(vec3(0.05, 0.85, 0.95), vec3(0.25, 1.0, 0.72), vEarUv.x);
-           float peakEnv2 = exp(-pow((vEarUv.x - uPeakU2) / 0.12, 2.0)) * uDualActive;
-           vec3 peakGlow2 = vec3(0.98, 0.74, 0.18);
+           vec3 spectrum = mix(
+             vec3(0.05, 0.72, 0.92),
+             mix(vec3(0.16, 0.85, 0.68), vec3(0.95, 0.68, 0.16), smoothstep(0.45, 1.0, vEarUv.x)),
+             smoothstep(0.0, 0.55, vEarUv.x)
+           );
+           float peakEnv = bekEnv(vEarUv.x, uPeakU);
+           float pulseWave = 0.65 + 0.35 * sin(vEarUv.x * 38.0 - uPhase);
+           vec3 peakGlow = vec3(0.12, 0.92, 1.0);
+           float peakEnv2 = bekEnv(vEarUv.x, uPeakU2) * uDualActive;
+           vec3 peakGlow2 = vec3(1.0, 0.72, 0.16);
            float nihlZone = (1.0 - smoothstep(0.18, 0.38, vEarUv.x)) * uNihl;
-           totalEmissiveRadiance += peakGlow * peakEnv * fMask * (0.65 + 0.95 * pulseWave * uActive);
-           totalEmissiveRadiance += peakGlow2 * peakEnv2 * fMask * (0.65 + 0.95 * uActive);
-           totalEmissiveRadiance += vec3(0.55, 0.09, 0.11) * nihlZone * 0.65;`
+           totalEmissiveRadiance += spectrum * 0.18;
+           totalEmissiveRadiance += peakGlow * peakEnv * fMask * (0.85 + 1.25 * pulseWave * uActive);
+           totalEmissiveRadiance += peakGlow2 * peakEnv2 * fMask * (0.85 + 1.25 * uActive);
+           totalEmissiveRadiance += vec3(0.62, 0.10, 0.12) * nihlZone * 0.72;`
         );
     };
-    mat.customProgramCacheKey = () => 'basilar_wave_v2';
+    mat.customProgramCacheKey = () => 'basilar_wave_v3';
+  }
+
+  private injectHairCellsShader(mat: THREE.MeshPhysicalMaterial): void {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uPeakU = this.basilarUniforms.uPeakU;
+      shader.uniforms.uPeakU2 = this.basilarUniforms.uPeakU2;
+      shader.uniforms.uPhase = this.basilarUniforms.uPhase;
+      shader.uniforms.uActive = this.basilarUniforms.uActive;
+      shader.uniforms.uDualActive = this.basilarUniforms.uDualActive;
+      shader.uniforms.uNihl = this.basilarUniforms.uNihl;
+
+      const bekFn = `
+        float bekHairEnv(float u, float pk) {
+          float d = u - pk;
+          return d <= 0.0 ? exp(-pow(d / 0.15, 2.0)) : exp(-pow(d / 0.055, 2.0));
+        }
+      `;
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           attribute float aSpiralU;
+           varying float vSpiralU;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vSpiralU = aSpiralU;`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying float vSpiralU;
+           uniform float uPeakU;
+           uniform float uPeakU2;
+           uniform float uPhase;
+           uniform float uActive;
+           uniform float uDualActive;
+           uniform float uNihl;
+           ${bekFn}`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           float hMask = mix(1.0, smoothstep(0.24, 0.44, vSpiralU), uNihl);
+           float h1 = bekHairEnv(vSpiralU, uPeakU);
+           float h2 = bekHairEnv(vSpiralU, uPeakU2) * uDualActive;
+           float fire = 0.65 + 0.35 * sin(vSpiralU * 38.0 - uPhase);
+           float nihlDead = (1.0 - smoothstep(0.18, 0.38, vSpiralU)) * uNihl;
+           totalEmissiveRadiance += vec3(0.20, 0.95, 1.0) * h1 * hMask * (0.7 + 1.15 * fire * uActive);
+           totalEmissiveRadiance += vec3(1.0, 0.76, 0.22) * h2 * hMask * (0.7 + 1.15 * fire * uActive);
+           totalEmissiveRadiance += vec3(0.55, 0.08, 0.10) * nihlDead * 0.70;`
+        );
+    };
+    mat.customProgramCacheKey = () => 'hair_cells_wave_v1';
   }
 
   public setQualityTier(tier: QualityTier): void {
@@ -921,7 +1334,11 @@ export class EarSceneManager {
 
       if (this.viewMode === 'cutaway') {
         part.mesh.visible = !meta.isFrontCap;
-        part.mesh.material = part.origMaterial;
+        if (id === 'Cochlea_Shell_Back' && this.activeTab === 'cochlea' && this.crystalCochlea && this.crystalCochleaMat) {
+          part.mesh.material = this.crystalCochleaMat;
+        } else {
+          part.mesh.material = part.origMaterial;
+        }
       } else if (this.viewMode === 'exterior') {
         part.mesh.visible = !meta.isCutawayOnly;
         part.mesh.material = part.origMaterial;
@@ -930,6 +1347,7 @@ export class EarSceneManager {
         part.mesh.material = meta.isTranslucentShellInXray ? part.xrayMaterial : part.origMaterial;
       }
     }
+    this.syncOverlayVisibility();
     this.updateSelectionVisuals();
   }
 
@@ -989,17 +1407,88 @@ export class EarSceneManager {
     return base;
   }
 
+  private syncOverlayVisibility(): void {
+    const prof = this.getPathologyProfile();
+    this.waveGroup.visible = this.motionEnabled && !prof.bypassOuterMiddle;
+    this.boneConductionGroup.visible = this.motionEnabled && prof.bypassOuterMiddle;
+    this.neuralGroup.visible =
+      this.motionEnabled && this.neuralVisible && this.activeTab !== 'pressure';
+    this.cortexNodeGroup.visible =
+      this.motionEnabled &&
+      this.neuralVisible &&
+      (this.activeTab === 'transduction' || this.singlePulseActive);
+    this.windowArrowsGroup.visible =
+      this.motionEnabled &&
+      !prof.bypassOuterMiddle &&
+      this.explodeAmount < 0.12 &&
+      (this.activeTab === 'transduction' || this.activeTab === 'cochlea');
+    this.pressureOverlayGroup.visible =
+      this.activeTab === 'pressure' &&
+      this.showPhysicsOverlay &&
+      this.explodeAmount < 0.12 &&
+      this.isolatedPart === null;
+  }
+
   private syncPhase2Uniforms(): void {
     const prof = this.getPathologyProfile();
     const dbAmp = 0.45 + 0.75 * Math.max(0, Math.min(1, (this.soundDb - 20) / 90));
     const active = this.motionEnabled ? 1.0 : 0.0;
+    const teachBoost =
+      this.exaggeratedMotion && (this.activeTab === 'transduction' || this.activeTab === 'pressure') ? 2.15 : 1.0;
     this.eardrumUniforms.uBulge.value = prof.eardrumBulge;
-    this.eardrumUniforms.uAmp.value = active * prof.eardrumAmpScale * dbAmp;
+    this.eardrumUniforms.uAmp.value = active * prof.eardrumAmpScale * dbAmp * teachBoost;
     this.basilarUniforms.uNihl.value = prof.highFreqLoss ? 1.0 : 0.0;
     this.basilarUniforms.uActive.value = active * prof.cochleaDriveScale * dbAmp;
-    this.waveGroup.visible = this.motionEnabled && !prof.bypassOuterMiddle;
-    this.boneConductionGroup.visible = this.motionEnabled && prof.bypassOuterMiddle;
-    this.neuralGroup.visible = this.motionEnabled && this.neuralVisible;
+    this.syncOverlayVisibility();
+  }
+
+  public setActiveTab(tab: AppTabId): void {
+    if (this.activeTab === tab) return;
+    this.activeTab = tab;
+    if (tab !== 'transduction' && this.singlePulseActive) {
+      this.singlePulseActive = false;
+      this.onPulseUpdateCallback?.({ active: false, progress: 0, stage: null });
+    }
+    this.applyVisibilityAndMaterials();
+    this.syncPhase2Uniforms();
+    if (tab !== 'cochlea') {
+      this.onCochleaAnchorsCallback?.([]);
+    }
+  }
+
+  public setMechanicsParams(areaRatio: number, leverRatio: number): void {
+    this.areaRatio = THREE.MathUtils.clamp(areaRatio, 1, 30);
+    this.leverRatio = THREE.MathUtils.clamp(leverRatio, 0.8, 2.2);
+    this.setPressureGainFactor((this.areaRatio * this.leverRatio) / 26);
+    this.updateSelectionVisuals();
+  }
+
+  public setShowPhysicsOverlay(show: boolean): void {
+    this.showPhysicsOverlay = show;
+    this.syncOverlayVisibility();
+    this.updateSelectionVisuals();
+  }
+
+  public setCrystalCochlea(enabled: boolean): void {
+    this.crystalCochlea = enabled;
+    this.applyVisibilityAndMaterials();
+  }
+
+  public setExaggeratedMotion(enabled: boolean): void {
+    this.exaggeratedMotion = enabled;
+    this.syncPhase2Uniforms();
+  }
+
+  public triggerSinglePulse(): void {
+    if (!this.motionEnabled) {
+      this.setMotion(true);
+    }
+    this.singlePulseActive = true;
+    this.singlePulseProgress = 0;
+    this.lastPulseStage = 'acoustic';
+    this.lastPulseEmitAt = performance.now();
+    this.syncOverlayVisibility();
+    this.onPulseUpdateCallback?.({ active: true, progress: 0, stage: 'acoustic' });
   }
 
   public setEardrumBulgeOverride(val: number | null): void {
@@ -1042,6 +1531,7 @@ export class EarSceneManager {
 
   public setPressureGainFactor(factor: number): void {
     this.pressureGainFactor = THREE.MathUtils.clamp(factor, 0.04, 2.0);
+    this.updateSelectionVisuals();
   }
 
   public setPathology(mode: PathologyId): void {
@@ -1051,7 +1541,7 @@ export class EarSceneManager {
 
   public setNeuralVisible(visible: boolean): void {
     this.neuralVisible = visible;
-    this.neuralGroup.visible = this.motionEnabled && visible;
+    this.syncOverlayVisibility();
   }
 
   public setHighlightedParts(ids: EarPartId[]): void {
@@ -1085,13 +1575,66 @@ export class EarSceneManager {
     };
   }
 
+  private getPulseStage(p: number): PulseStage {
+    if (p < 0.28) return 'acoustic';
+    if (p < 0.56) return 'mechanical';
+    if (p < 0.78) return 'fluid';
+    return 'electrical';
+  }
+
+  private getHeatColor(gainFactor: number): THREE.Color {
+    const t = THREE.MathUtils.clamp((gainFactor - 0.05) / 1.15, 0, 1);
+    if (t < 0.5) {
+      return this.tmpColor.setHex(0x0284c7).lerp(new THREE.Color(0xf59e0b), t * 2);
+    }
+    return this.tmpColor.setHex(0xf59e0b).lerp(new THREE.Color(0xef4444), (t - 0.5) * 2);
+  }
+
   private updateSelectionVisuals(): void {
+    const pulseStage = this.singlePulseActive ? this.getPulseStage(this.singlePulseProgress) : null;
     for (const [id, part] of this.parts) {
       const mat = part.mesh.material;
       if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
       if (id === this.selectedId) {
         mat.emissive.setHex(0x0ea5e9);
         mat.emissiveIntensity = 0.55;
+      } else if (pulseStage) {
+        let matched = false;
+        let pulseColor = 0x38bdf8;
+        if (pulseStage === 'acoustic' && (id === 'Pinna' || id === 'Auditory_Canal')) {
+          matched = true;
+          pulseColor = 0x38bdf8;
+        } else if (
+          pulseStage === 'mechanical' &&
+          (id === 'Eardrum' || id === 'Malleus' || id === 'Incus' || id === 'Stapes')
+        ) {
+          matched = true;
+          pulseColor = 0xfbbf24;
+        } else if (
+          pulseStage === 'fluid' &&
+          (id === 'Oval_Window' || id === 'Round_Window' || id === 'Basilar_Membrane')
+        ) {
+          matched = true;
+          pulseColor = 0x2dd4bf;
+        } else if (pulseStage === 'electrical' && (id === 'Hair_Cells_Organ' || id === 'Auditory_Nerve')) {
+          matched = true;
+          pulseColor = 0xfde047;
+        }
+        if (matched) {
+          mat.emissive.setHex(pulseColor);
+          mat.emissiveIntensity = 0.72;
+        } else {
+          mat.emissive.setHex(id === 'Basilar_Membrane' || id === 'Hair_Cells_Organ' ? 0x0f5c58 : 0x000000);
+          mat.emissiveIntensity = id === 'Basilar_Membrane' || id === 'Hair_Cells_Organ' ? 0.16 : 0.0;
+        }
+      } else if (this.activeTab === 'pressure' && this.showPhysicsOverlay && (id === 'Eardrum' || id === 'Stapes' || id === 'Oval_Window')) {
+        if (id === 'Eardrum') {
+          mat.emissive.setHex(0x0284c7);
+          mat.emissiveIntensity = 0.40;
+        } else {
+          mat.emissive.copy(this.getHeatColor(this.pressureGainFactor));
+          mat.emissiveIntensity = 0.25 + 0.65 * Math.min(1.2, this.pressureGainFactor);
+        }
       } else if (this.highlightedParts.has(id)) {
         mat.emissive.setHex(0xf59e0b);
         mat.emissiveIntensity = 0.45;
@@ -1197,18 +1740,74 @@ export class EarSceneManager {
       const prof = this.getPathologyProfile();
       const dbAmp = 0.45 + 0.75 * Math.max(0, Math.min(1, (this.soundDb - 20) / 90));
       const freqFactor = 0.8 + 1.4 * ((Math.log10(this.frequencyHz) - 2.0) / 1.9);
+      const teachBoost =
+        this.exaggeratedMotion && (this.activeTab === 'transduction' || this.activeTab === 'pressure') ? 2.15 : 1.0;
+
+      if (this.singlePulseActive) {
+        this.singlePulseProgress += dt / 4.8;
+        if (this.singlePulseProgress >= 1.0) {
+          this.singlePulseActive = false;
+          this.singlePulseProgress = 0;
+          this.lastPulseStage = null;
+          this.syncOverlayVisibility();
+          this.updateSelectionVisuals();
+          this.onPulseUpdateCallback?.({ active: false, progress: 0, stage: null });
+        } else {
+          const st = this.getPulseStage(this.singlePulseProgress);
+          const nowTs = performance.now();
+          if (st !== this.lastPulseStage) {
+            this.lastPulseStage = st;
+            this.updateSelectionVisuals();
+          }
+          if (nowTs - this.lastPulseEmitAt > 65 || st !== this.lastPulseStage) {
+            this.lastPulseEmitAt = nowTs;
+            this.onPulseUpdateCallback?.({ active: true, progress: this.singlePulseProgress, stage: st });
+          }
+        }
+      }
+
       this.simTime += dt * this.motionSpeed * 12.0 * freqFactor;
       const s = Math.sin(this.simTime);
 
       if (!prof.bypassOuterMiddle) {
+        // Funnel rings in concha bowl
         for (let i = 0; i < this.waveRings.length; i++) {
-          const phase = (this.simTime * 0.22 + i / this.waveRings.length) % 1.0;
+          const phase = (this.simTime * 0.20 + i / this.waveRings.length) % 1.0;
           const ring = this.waveRings[i];
-          ring.position.x = THREE.MathUtils.lerp(-0.74, 0.08, phase);
-          ring.position.y = -0.055 + Math.sin(phase * Math.PI) * 0.038;
-          ring.position.z = THREE.MathUtils.lerp(-0.255, -0.14, phase);
+          ring.position.x = THREE.MathUtils.lerp(-1.08, -0.74, phase);
+          ring.position.y = -0.065;
+          ring.position.z = THREE.MathUtils.lerp(-0.24, -0.21, phase);
           const mat = ring.material as THREE.MeshBasicMaterial;
-          mat.opacity = Math.sin(phase * Math.PI) * 0.50 * Math.min(1.2, dbAmp);
+          mat.opacity = Math.sin(phase * Math.PI) * 0.44 * Math.min(1.2, dbAmp);
+        }
+
+        // Longitudinal compression-rarefaction air particles in auditory canal
+        if (this.airParticles && this.airParticleBase.length > 0) {
+          const pActive = this.singlePulseActive && this.singlePulseProgress < 0.34;
+          const uPulse = this.singlePulseProgress / 0.32;
+          const pDispAmp = 0.024 * Math.min(1.25, dbAmp) * (this.exaggeratedMotion ? 1.25 : 0.85);
+          for (let i = 0; i < this.airParticleBase.length; i++) {
+            const b = this.airParticleBase[i];
+            const kPhase = b.u * 13.0 - this.simTime;
+            const disp = Math.sin(kPhase) * pDispAmp;
+            let comp = Math.max(0, Math.min(1, Math.cos(kPhase) * 0.5 + 0.5));
+            let pulseBoost = 0;
+            if (pActive) {
+              pulseBoost = Math.exp(-Math.pow((b.u - uPulse) / 0.12, 2));
+              comp = Math.max(comp, pulseBoost);
+            }
+            this.tmpObj.position.set(b.x + disp, b.y, b.z);
+            this.tmpObj.scale.setScalar(0.68 + 0.72 * comp + 0.35 * pulseBoost);
+            this.tmpObj.updateMatrix();
+            this.airParticles.setMatrixAt(i, this.tmpObj.matrix);
+            this.tmpColor.copy(this.tmpColorRare).lerp(this.tmpColorComp, comp);
+            if (pulseBoost > 0.1) {
+              this.tmpColor.lerp(this.tmpColorHot, pulseBoost * 0.65);
+            }
+            this.airParticles.setColorAt(i, this.tmpColor);
+          }
+          this.airParticles.instanceMatrix.needsUpdate = true;
+          if (this.airParticles.instanceColor) this.airParticles.instanceColor.needsUpdate = true;
         }
       } else {
         for (let i = 0; i < this.boneConductionRings.length; i++) {
@@ -1222,10 +1821,10 @@ export class EarSceneManager {
 
       this.eardrumUniforms.uPhase.value = this.simTime;
 
-      const ossGain = prof.ossicleAmpScale * this.pressureGainFactor * dbAmp;
+      const ossGain = prof.ossicleAmpScale * this.pressureGainFactor * dbAmp * teachBoost;
       const malleus = this.parts.get('Malleus');
       if (malleus) {
-        malleus.mesh.rotation.z = s * 0.048 * prof.eardrumAmpScale * dbAmp;
+        malleus.mesh.rotation.z = s * 0.048 * prof.eardrumAmpScale * dbAmp * teachBoost;
       }
       const incus = this.parts.get('Incus');
       if (incus) {
@@ -1245,7 +1844,7 @@ export class EarSceneManager {
 
       const cochDrive = prof.cochleaDriveScale * Math.max(0.22, ossGain);
       const effectiveOval = prof.bypassOuterMiddle ? 0.002 : 0.009 * ossGain;
-      const effectiveRound = prof.bypassOuterMiddle ? 0.010 * dbAmp : 0.013 * Math.min(1.4, cochDrive);
+      const effectiveRound = prof.bypassOuterMiddle ? 0.010 * dbAmp : 0.013 * Math.min(1.5, cochDrive);
 
       const ovalWin = this.parts.get('Oval_Window');
       if (ovalWin) {
@@ -1264,23 +1863,75 @@ export class EarSceneManager {
         );
       }
 
-      // Neural impulses along Auditory_Nerve (basePosition + dynamic offset)
+      // Sync Oval / Round anti-phase pressure-release arrows
+      if (this.windowArrowsGroup.visible && this.ovalArrow && this.roundArrow) {
+        const oShift = s * effectiveOval * 2.2;
+        this.ovalArrow.position.x = this.ovalBasePos.x + oShift;
+        this.ovalArrow.scale.setScalar(0.85 + 0.35 * Math.abs(s));
+        this.roundArrow.position.x = this.roundBasePos.x - oShift;
+        this.roundArrow.scale.setScalar(0.85 + 0.35 * Math.abs(s));
+      }
+
+      // Sync middle-ear lever geometry & force vector arrows (Tab 2)
+      if (this.pressureOverlayGroup.visible && this.fDrumArrow && this.fOvalArrow) {
+        const drumDisp = s * 0.022 * prof.eardrumAmpScale * dbAmp;
+        const ovalDisp = s * 0.016 * ossGain;
+        this.fDrumArrow.scale.set(0.8 + 0.3 * (0.5 + 0.5 * s), 1, 1);
+        this.fOvalArrow.scale.set((0.65 + 0.55 * this.leverRatio) * (0.85 + 0.28 * (0.5 + 0.5 * s)), 1, 1);
+        if (this.leverDrumLine && this.leverOvalLine && ovalWin) {
+          const pDrum = this.leverDrumLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+          pDrum.setXYZ(1, this.drumBasePos.x + drumDisp, this.drumBasePos.y, this.drumBasePos.z);
+          pDrum.needsUpdate = true;
+          const ovalW = new THREE.Box3().setFromObject(ovalWin.mesh).getCenter(new THREE.Vector3());
+          const pOval = this.leverOvalLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+          pOval.setXYZ(1, ovalW.x + ovalDisp, ovalW.y, ovalW.z);
+          pOval.needsUpdate = true;
+        }
+      }
+
+      // Neural action-potential streaks along Auditory_Nerve + cortex terminal flash
       const nihlDrop = prof.highFreqLoss && this.frequencyHz > 2500 ? 0.16 : 1.0;
       const pulseStrength = prof.neuralRate * nihlDrop * Math.max(0.3, dbAmp);
       const audNervePart = this.parts.get('Auditory_Nerve');
       const nerveShiftX = audNervePart ? audNervePart.mesh.position.x - audNervePart.basePosition.x : 0;
       const nerveShiftY = audNervePart ? audNervePart.mesh.position.y - audNervePart.basePosition.y : 0;
       const nerveShiftZ = audNervePart ? audNervePart.mesh.position.z - audNervePart.basePosition.z : 0;
+      const dualActive = this.secondFrequencyHz !== null;
       for (let i = 0; i < this.neuralPulses.length; i++) {
         const orb = this.neuralPulses[i];
-        const phase = (this.simTime * (0.28 + 0.16 * pulseStrength) + i / this.neuralPulses.length) % 1.0;
+        const fiberIdx = i % 3;
+        const dy = (fiberIdx - 1) * 0.022;
+        const phase = (this.simTime * (0.32 + 0.18 * pulseStrength) + i / this.neuralPulses.length) % 1.0;
         orb.position.set(
-          THREE.MathUtils.lerp(0.72, 1.54, phase) + nerveShiftX,
-          THREE.MathUtils.lerp(0.09, 0.075, phase) + nerveShiftY,
-          THREE.MathUtils.lerp(0.18, 0.14, phase) + nerveShiftZ
+          THREE.MathUtils.lerp(this.audNerveStartW.x, this.audNerveEndW.x, phase) + nerveShiftX,
+          THREE.MathUtils.lerp(this.audNerveStartW.y, this.audNerveEndW.y, phase) + dy + nerveShiftY,
+          THREE.MathUtils.lerp(this.audNerveStartW.z, this.audNerveEndW.z, phase) + (fiberIdx - 1) * 0.012 + nerveShiftZ
         );
         const mat = orb.material as THREE.MeshBasicMaterial;
-        mat.opacity = Math.sin(phase * Math.PI) * Math.min(1.0, pulseStrength);
+        if (dualActive) {
+          mat.color.setHex(i % 2 === 0 ? 0x38bdf8 : 0xfbbf24);
+        } else {
+          mat.color.setHex(i % 2 === 0 ? 0xfde047 : 0xc084fc);
+        }
+        const singleBoost =
+          this.singlePulseActive && this.singlePulseProgress >= 0.72 ? 1.4 : 1.0;
+        mat.opacity = Math.sin(phase * Math.PI) * Math.min(1.0, pulseStrength * singleBoost);
+      }
+
+      if (this.cortexNodeGroup.visible && this.cortexCoreMesh && this.cortexHaloMesh) {
+        this.cortexNodeGroup.position.set(
+          this.audNerveEndW.x + 0.08 + nerveShiftX,
+          this.audNerveEndW.y + nerveShiftY,
+          this.audNerveEndW.z + nerveShiftZ
+        );
+        const flashStage =
+          this.singlePulseActive && this.singlePulseProgress >= 0.74
+            ? 1.45
+            : 1.0 + 0.16 * Math.sin(this.simTime * 0.85) * pulseStrength;
+        this.cortexCoreMesh.scale.setScalar(flashStage);
+        this.cortexHaloMesh.scale.setScalar(flashStage * (1.0 + 0.25 * Math.abs(Math.sin(this.simTime * 0.6))));
+        (this.cortexCoreMesh.material as THREE.MeshBasicMaterial).opacity =
+          Math.min(1.0, 0.55 + 0.42 * pulseStrength);
       }
 
       this.basilarUniforms.uPhase.value = this.simTime * 1.4;
@@ -1292,6 +1943,33 @@ export class EarSceneManager {
     if (this.labelsVisible && this.onLabelsCallback) {
       this.emitProjectedLabels();
     }
+    if (this.activeTab === 'cochlea' && this.onCochleaAnchorsCallback) {
+      this.emitCochleaAnchors();
+    }
+  }
+
+  private emitCochleaAnchors(): void {
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const basilar = this.parts.get('Basilar_Membrane');
+    if (!basilar) return;
+
+    const projectLocal = (id: 'base' | 'apex', localPos: THREE.Vector3): CochleaAnchor => {
+      this.tmpLabelVec.copy(localPos);
+      basilar.mesh.localToWorld(this.tmpLabelVec);
+      this.tmpLabelVec.project(this.camera);
+      const inFront = this.tmpLabelVec.z >= -1 && this.tmpLabelVec.z <= 1;
+      const sx = (this.tmpLabelVec.x * 0.5 + 0.5) * w;
+      const sy = (-this.tmpLabelVec.y * 0.5 + 0.5) * h;
+      const inside = sx > 32 && sx < w - 32 && sy > 32 && sy < h - 32;
+      return { id, x: sx, y: sy, visible: inFront && inside };
+    };
+
+    this.onCochleaAnchorsCallback?.([
+      projectLocal('base', this.cochleaBaseAnchorLocal),
+      projectLocal('apex', this.cochleaApexAnchorLocal),
+    ]);
   }
 
   private emitProjectedLabels(): void {
@@ -1365,6 +2043,10 @@ export class EarSceneManager {
       setSecondFrequency: (hz) => this.setSecondFrequency(hz),
       setPressureGainFactor: (factor) => this.setPressureGainFactor(factor),
       setSoundDb: (db) => this.setSoundDb(db),
+      setActiveTab: (tab) => this.setActiveTab(tab),
+      setShowPhysicsOverlay: (show) => this.setShowPhysicsOverlay(show),
+      setCrystalCochlea: (enabled) => this.setCrystalCochlea(enabled),
+      triggerSinglePulse: () => this.triggerSinglePulse(),
       getPerfInfo: () => this.getPerfInfo(),
     };
   }
@@ -1377,10 +2059,11 @@ export class EarSceneManager {
     this.gtaoPass.dispose();
     this.composer.dispose();
     this.pinnaThicknessTex?.dispose();
+    this.crystalCochleaMat?.dispose();
     this.envRT.dispose();
     this.pmrem.dispose();
     this.scene.traverse((obj) => {
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.Line || obj instanceof THREE.InstancedMesh) {
         obj.geometry.dispose();
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {

@@ -30,7 +30,7 @@ import {
   calcPressureGain,
 } from './data/phase2Data';
 import { EarAudioEngine } from './audio/EarAudioEngine';
-import { EarSceneManager, SceneStats } from './three/EarSceneManager';
+import { EarSceneManager, SceneStats, SinglePulseState } from './three/EarSceneManager';
 import { EarViewport } from './components/EarViewport';
 import { InspectorPanel } from './components/InspectorPanel';
 import { TransductionPanel } from './components/phase2/TransductionPanel';
@@ -131,6 +131,14 @@ export function App() {
   const [eustachianMode, setEustachianMode] = useState<EustachianPressureMode>('ascentOutward');
   const [highlightedParts, setHighlightedParts] = useState<EarPartId[]>([]);
   const [audioEnabled, setAudioEnabled] = useState<boolean>(false);
+  const [showPhysicsOverlay, setShowPhysicsOverlay] = useState<boolean>(true);
+  const [crystalCochlea, setCrystalCochlea] = useState<boolean>(true);
+  const [exaggeratedMotion, setExaggeratedMotion] = useState<boolean>(true);
+  const [pulseState, setPulseState] = useState<SinglePulseState>({
+    active: false,
+    progress: 0,
+    stage: null,
+  });
 
   const [labelsVisible, setLabelsVisible] = useState<boolean>(startup.labelsVisible);
   const [selectedId, setSelectedId] = useState<EarPartId | null>(null);
@@ -289,6 +297,9 @@ export function App() {
     setSoundDb(65);
     setFrequencyHz(1000);
     setSecondFrequencyHz(null);
+    setShowPhysicsOverlay(true);
+    setCrystalCochlea(true);
+    setExaggeratedMotion(true);
     setSelectedId(null);
     setActivePreset('coronalCutaway');
     sceneRef.current?.selectPart(null, false);
@@ -529,6 +540,7 @@ export function App() {
         >
           <EarViewport
             lang={lang}
+            activeTab={activeTab}
             viewMode={viewMode}
             boneVisible={boneVisible}
             explode={explode}
@@ -537,11 +549,16 @@ export function App() {
             frequencyHz={frequencyHz}
             secondFrequencyHz={secondFrequencyHz}
             soundDb={soundDb}
+            areaRatio={areaRatio}
+            leverRatio={leverRatio}
             pressureGainFactor={pressureGainFactor}
             pathology={pathology}
             eardrumBulgeOverride={eardrumBulgeOverride}
             highlightedParts={highlightedParts}
             neuralVisible={true}
+            showPhysicsOverlay={showPhysicsOverlay}
+            crystalCochlea={crystalCochlea}
+            exaggeratedMotion={exaggeratedMotion}
             labelsVisible={effectiveLabelsVisible}
             hiddenParts={hiddenParts}
             isolatedPart={isolatedPart}
@@ -553,6 +570,7 @@ export function App() {
             onSelectPart={(id) => setSelectedId(id)}
             onHoverPart={(id) => setHoveredId(id)}
             onStats={(s) => setStats(s)}
+            onPulseUpdate={setPulseState}
             sceneRef={sceneRef}
           />
 
@@ -940,6 +958,10 @@ export function App() {
                 pathology={pathology}
                 motionEnabled={motionEnabled}
                 teachMode={teachMode}
+                pulseState={pulseState}
+                exaggeratedMotion={exaggeratedMotion}
+                onToggleExaggeratedMotion={() => setExaggeratedMotion((v) => !v)}
+                onTriggerSinglePulse={() => sceneRef.current?.triggerSinglePulse()}
                 onHighlightParts={handleHighlightParts}
               />
             )}
@@ -951,6 +973,9 @@ export function App() {
                 leverRatio={leverRatio}
                 soundDb={soundDb}
                 frequencyHz={frequencyHz}
+                motionEnabled={motionEnabled}
+                showPhysicsOverlay={showPhysicsOverlay}
+                onTogglePhysicsOverlay={() => setShowPhysicsOverlay((v) => !v)}
                 onChangeAreaRatio={setAreaRatio}
                 onChangeLeverRatio={setLeverRatio}
                 onChangeSoundDb={setSoundDb}
@@ -966,6 +991,8 @@ export function App() {
                 pathology={pathology}
                 motionEnabled={motionEnabled}
                 audioEnabled={audioEnabled}
+                crystalCochlea={crystalCochlea}
+                onToggleCrystalCochlea={() => setCrystalCochlea((v) => !v)}
                 onChangeFrequency={setFrequencyHz}
                 onChangeSecondFrequency={setSecondFrequencyHz}
                 onToggleAudio={handleToggleAudio}

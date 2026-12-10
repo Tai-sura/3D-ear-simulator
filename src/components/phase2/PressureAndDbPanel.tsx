@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Activity, Calculator, Gauge, Radio } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Activity, Calculator, Eye, Gauge, Radio } from 'lucide-react';
 import { Language } from '../../data/earAnatomy';
 import {
   EVERYDAY_DB_PRESETS,
@@ -20,6 +20,9 @@ interface PressureAndDbPanelProps {
   leverRatio: number;
   soundDb: number;
   frequencyHz: number;
+  motionEnabled?: boolean;
+  showPhysicsOverlay?: boolean;
+  onTogglePhysicsOverlay?: () => void;
   onChangeAreaRatio: (val: number) => void;
   onChangeLeverRatio: (val: number) => void;
   onChangeSoundDb: (db: number) => void;
@@ -38,6 +41,9 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
   leverRatio,
   soundDb,
   frequencyHz,
+  motionEnabled = true,
+  showPhysicsOverlay = true,
+  onTogglePhysicsOverlay,
   onChangeAreaRatio,
   onChangeLeverRatio,
   onChangeSoundDb,
@@ -46,8 +52,34 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
   const [subMode, setSubMode] = useState<'pressure' | 'decibel'>('pressure');
   const [nSources, setNSources] = useState<number>(2);
   const [distanceRatio, setDistanceRatio] = useState<number>(2);
+  const [animT, setAnimT] = useState<number>(0);
+
+  useEffect(() => {
+    if (!motionEnabled || subMode !== 'pressure') return;
+    let rafId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      setAnimT((prev) => (prev + dt * 3.4) % (Math.PI * 200));
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [motionEnabled, subMode]);
 
   const pressure = useMemo(() => calcPressureGain(areaRatio, leverRatio), [areaRatio, leverRatio]);
+  const oscPhase = motionEnabled ? Math.sin(animT) : 0;
+  const gainNorm = Math.max(0, Math.min(1, (pressure.pressureGain - 1) / 28));
+  const heatColor =
+    gainNorm < 0.45
+      ? '#38bdf8'
+      : gainNorm < 0.8
+      ? '#f59e0b'
+      : '#ef4444';
+  const dotCount = Math.max(1, Math.min(30, Math.round(areaRatio)));
   const intensity = useMemo(() => calcIntensityFromDb(soundDb), [soundDb]);
   const combinedDb = useMemo(() => calcMultiSourceDb(soundDb, nSources), [soundDb, nSources]);
   const distanceDropDb = useMemo(() => calcDistanceDbDrop(distanceRatio), [distanceRatio]);
@@ -198,6 +230,26 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
             >
               {lang === 'zh' ? '停用聽小骨 (1×)' : 'No Ossicles (1×)'}
             </button>
+            {onTogglePhysicsOverlay && (
+              <button
+                onClick={onTogglePhysicsOverlay}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '4px 8px',
+                  borderRadius: '5px',
+                  fontSize: '11px',
+                  cursor: 'pointer',
+                  color: showPhysicsOverlay ? '#5eead4' : '#94a3b8',
+                  background: showPhysicsOverlay ? 'rgba(13, 148, 136, 0.28)' : 'rgba(15, 23, 42, 0.65)',
+                  border: `1px solid ${showPhysicsOverlay ? 'rgba(45, 212, 191, 0.5)' : 'rgba(148, 163, 184, 0.2)'}`,
+                }}
+              >
+                <Eye size={11} />
+                <span>{lang === 'zh' ? '3D 力臂熱圖' : '3D Vector Overlay'}</span>
+              </button>
+            )}
           </div>
 
           <div
@@ -242,56 +294,155 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                 d_oval
               </text>
 
-              <path
-                d={`M ${220 - drumArmLen} 140 L ${220 - drumArmLen * 0.22} 54 L 220 54 L 220 ${54 + ovalArmLen * 1.15} L ${220 + ovalArmLen} 118`}
-                fill="none"
-                stroke="#e2d9c8"
-                strokeWidth="12"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity="0.88"
-              />
-              <circle cx={220 - drumArmLen} cy="140" r="4" fill="#38bdf8" />
-              <circle cx={220 + ovalArmLen} cy="118" r="4" fill="#2dd4bf" />
+              <g transform={`rotate(${(oscPhase * 4.5).toFixed(2)} 220 54)`}>
+                <path
+                  d={`M ${220 - drumArmLen} 140 L ${220 - drumArmLen * 0.22} 54 L 220 54 L 220 ${54 + ovalArmLen * 1.15} L ${220 + ovalArmLen} 118`}
+                  fill="none"
+                  stroke="#e2d9c8"
+                  strokeWidth="12"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity="0.88"
+                />
+                <circle cx={220 - drumArmLen} cy="140" r="4" fill="#38bdf8" />
+                <circle cx={220 + ovalArmLen} cy="118" r="4" fill={heatColor} />
+              </g>
 
               <ellipse
-                cx={220 - drumArmLen - 22}
+                cx={220 - drumArmLen - 22 + oscPhase * 3.5}
                 cy="140"
                 rx="13"
                 ry={Math.max(16, Math.min(44, 16 + areaRatio * 1.15))}
-                fill="rgba(56, 189, 248, 0.25)"
+                fill="rgba(56, 189, 248, 0.28)"
                 stroke="#38bdf8"
                 strokeWidth="2"
               />
               <text x={220 - drumArmLen - 28} y="191" textAnchor="middle" fill="#7dd3fc" fontSize="10" fontWeight="600">
-                A_drum ({areaRatio.toFixed(1)}×)
+                A_drum ({areaRatio.toFixed(1)}×) · 1P
               </text>
 
-              <line x1={220 - drumArmLen - 64} y1="140" x2={220 - drumArmLen - 16} y2="140" stroke="#38bdf8" strokeWidth="2.5" />
-              <polygon points={`${220 - drumArmLen - 12},140 ${220 - drumArmLen - 20},135 ${220 - drumArmLen - 20},145`} fill="#38bdf8" />
+              <g transform={`translate(${(oscPhase * 3.5).toFixed(1)}, 0)`}>
+                <line x1={220 - drumArmLen - 64} y1="140" x2={220 - drumArmLen - 16} y2="140" stroke="#38bdf8" strokeWidth="2.5" />
+                <polygon points={`${220 - drumArmLen - 12},140 ${220 - drumArmLen - 20},135 ${220 - drumArmLen - 20},145`} fill="#38bdf8" />
+              </g>
               <text x={220 - drumArmLen - 70} y="128" fill="#bae6fd" fontSize="9.5">
                 F_drum
               </text>
 
               <ellipse
-                cx={220 + ovalArmLen + 20}
+                cx={220 + ovalArmLen + 20 + oscPhase * 2.5}
                 cy="118"
                 rx="7"
                 ry={Math.max(7, Math.min(28, 36 / Math.sqrt(Math.max(areaRatio, 1))))}
-                fill="rgba(45, 212, 191, 0.35)"
-                stroke="#2dd4bf"
-                strokeWidth="2"
+                fill={`${heatColor}55`}
+                stroke={heatColor}
+                strokeWidth="2.2"
               />
-              <text x={220 + ovalArmLen + 24} y="152" textAnchor="middle" fill="#5eead4" fontSize="10" fontWeight="600">
-                A_oval
+              <text x={220 + ovalArmLen + 24} y="152" textAnchor="middle" fill={heatColor} fontSize="10" fontWeight="700">
+                A_oval · {pressure.pressureGain.toFixed(1)}P
               </text>
 
-              <line x1={220 + ovalArmLen + 30} y1="118" x2={220 + ovalArmLen + 78} y2="118" stroke="#fbbf24" strokeWidth="2.8" />
-              <polygon points={`${220 + ovalArmLen + 84},118 ${220 + ovalArmLen + 75},113 ${220 + ovalArmLen + 75},123`} fill="#fbbf24" />
+              <g transform={`translate(${(oscPhase * 2.8).toFixed(1)}, 0)`}>
+                <line x1={220 + ovalArmLen + 30} y1="118" x2={220 + ovalArmLen + 78} y2="118" stroke={heatColor} strokeWidth="2.8" />
+                <polygon points={`${220 + ovalArmLen + 84},118 ${220 + ovalArmLen + 75},113 ${220 + ovalArmLen + 75},123`} fill={heatColor} />
+              </g>
               <text x={220 + ovalArmLen + 36} y="108" fill="#fde68a" fontSize="10" fontWeight="600">
                 F_oval = {pressure.forceRatio.toFixed(2)} F_drum
               </text>
             </svg>
+          </div>
+
+          {/* 20-Dot Area Packing Comparison + Air-to-Fluid Impedance Strip */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr', gap: '8px' }}>
+            <div
+              style={{
+                borderRadius: '8px',
+                background: '#070d18',
+                border: '1px solid rgba(45, 212, 191, 0.25)',
+                padding: '7px',
+              }}
+            >
+              <div style={{ fontSize: '10px', fontWeight: 700, color: '#5eead4', marginBottom: '2px' }}>
+                {lang === 'zh' ? `面積直觀：1 鼓膜 = ${dotCount} 卵圓窗` : `Area Ratio: 1 Drum = ${dotCount} Oval`}
+              </div>
+              <svg viewBox="0 0 130 92" style={{ width: '100%', height: 'auto', display: 'block' }}>
+                <circle cx="48" cy="46" r="36" fill="rgba(56, 189, 248, 0.14)" stroke="#38bdf8" strokeWidth="1.4" />
+                {Array.from({ length: dotCount }).map((_, idx) => {
+                  const rDot = Math.max(4.4, Math.min(28, 30 / Math.sqrt(dotCount)));
+                  if (dotCount === 1) {
+                    return <circle key={idx} cx="48" cy="46" r="28" fill="#38bdf8" opacity="0.72" />;
+                  }
+                  const ring = idx < 1 ? 0 : idx < 7 ? 1 : idx < 19 ? 2 : 3;
+                  const ringCount = ring === 0 ? 1 : ring === 1 ? 6 : ring === 2 ? 12 : dotCount - 19;
+                  const idxInRing = ring === 0 ? 0 : ring === 1 ? idx - 1 : ring === 2 ? idx - 7 : idx - 19;
+                  const dist = ring * (rDot * 2.15);
+                  const ang = (idxInRing / Math.max(1, ringCount)) * Math.PI * 2;
+                  return (
+                    <circle
+                      key={idx}
+                      cx={48 + Math.cos(ang) * dist}
+                      cy={46 + Math.sin(ang) * dist}
+                      r={rDot * 0.85}
+                      fill={heatColor}
+                      opacity="0.9"
+                    />
+                  );
+                })}
+                <text x="108" y="34" textAnchor="middle" fill="#cbd5e1" fontSize="9">
+                  {lang === 'zh' ? '1× 卵圓窗' : '1× Oval'}
+                </text>
+                <circle cx="108" cy="52" r={Math.max(4.5, Math.min(18, 22 / Math.sqrt(dotCount)))} fill={heatColor} />
+              </svg>
+            </div>
+
+            <div
+              style={{
+                borderRadius: '8px',
+                background: '#070d18',
+                border: '1px solid rgba(251, 191, 36, 0.25)',
+                padding: '7px',
+              }}
+            >
+              <div style={{ fontSize: '10px', fontWeight: 700, color: '#fde68a', marginBottom: '2px' }}>
+                {lang === 'zh' ? '空氣 → 耳蝸液體介面（聲阻抗）' : 'Air → Fluid Impedance Match'}
+              </div>
+              <svg viewBox="0 0 180 92" style={{ width: '100%', height: 'auto', display: 'block' }}>
+                <rect x="88" y="4" width="88" height="38" rx="4" fill="rgba(14, 116, 144, 0.28)" stroke="rgba(45,212,191,0.35)" />
+                <text x="8" y="14" fill="#fca5a5" fontSize="8.5" fontWeight="600">
+                  {lang === 'zh' ? '1× 無放大：多反射' : '1× Unmatched: Reflected'}
+                </text>
+                <path
+                  d={`M 10 28 Q 48 ${28 + oscPhase * 9} 86 28`}
+                  fill="none"
+                  stroke="#f87171"
+                  strokeWidth="1.6"
+                  strokeDasharray="3 2"
+                />
+                <path
+                  d={`M 90 28 Q 130 ${28 + oscPhase * 1.4} 170 28`}
+                  fill="none"
+                  stroke="#94a3b8"
+                  strokeWidth="1.2"
+                />
+
+                <rect x="88" y="48" width="88" height="40" rx="4" fill="rgba(14, 116, 144, 0.35)" stroke="#2dd4bf" />
+                <text x="8" y="58" fill="#5eead4" fontSize="8.5" fontWeight="700">
+                  {lang === 'zh' ? `${pressure.pressureGain.toFixed(0)}× 放大：強透射` : `${pressure.pressureGain.toFixed(0)}× Matched`}
+                </text>
+                <path
+                  d={`M 10 72 Q 48 ${72 + oscPhase * 6} 86 72`}
+                  fill="none"
+                  stroke="#38bdf8"
+                  strokeWidth="1.8"
+                />
+                <path
+                  d={`M 90 72 Q 112 ${72 + oscPhase * 11 * gainNorm + oscPhase * 2} 132 72 T 172 72`}
+                  fill="none"
+                  stroke={heatColor}
+                  strokeWidth="2.4"
+                />
+              </svg>
+            </div>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
