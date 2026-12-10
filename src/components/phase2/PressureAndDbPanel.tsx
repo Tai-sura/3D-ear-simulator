@@ -1,0 +1,629 @@
+import React, { useMemo, useState } from 'react';
+import { Activity, Calculator, Gauge, Radio } from 'lucide-react';
+import { Language } from '../../data/earAnatomy';
+import {
+  EVERYDAY_DB_PRESETS,
+  ISO226_CONTOURS,
+  ISO226_FREQS,
+  SPEED_OF_SOUND,
+  calcCanalFundamentalHz,
+  calcDistanceDbDrop,
+  calcIntensityFromDb,
+  calcMultiSourceDb,
+  calcPressureGain,
+  calcWavelengthM,
+} from '../../data/phase2Data';
+
+interface PressureAndDbPanelProps {
+  lang: Language;
+  areaRatio: number;
+  leverRatio: number;
+  soundDb: number;
+  frequencyHz: number;
+  onChangeAreaRatio: (val: number) => void;
+  onChangeLeverRatio: (val: number) => void;
+  onChangeSoundDb: (db: number) => void;
+  onChangeFrequency: (hz: number) => void;
+}
+
+function formatSciIntensity(intensity: number): string {
+  const exp = Math.floor(Math.log10(intensity));
+  const mant = intensity / Math.pow(10, exp);
+  return `${mant.toFixed(2)} × 10^${exp} W/m²`;
+}
+
+export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
+  lang,
+  areaRatio,
+  leverRatio,
+  soundDb,
+  frequencyHz,
+  onChangeAreaRatio,
+  onChangeLeverRatio,
+  onChangeSoundDb,
+  onChangeFrequency,
+}) => {
+  const [subMode, setSubMode] = useState<'pressure' | 'decibel'>('pressure');
+  const [nSources, setNSources] = useState<number>(2);
+  const [distanceRatio, setDistanceRatio] = useState<number>(2);
+
+  const pressure = useMemo(() => calcPressureGain(areaRatio, leverRatio), [areaRatio, leverRatio]);
+  const intensity = useMemo(() => calcIntensityFromDb(soundDb), [soundDb]);
+  const combinedDb = useMemo(() => calcMultiSourceDb(soundDb, nSources), [soundDb, nSources]);
+  const distanceDropDb = useMemo(() => calcDistanceDbDrop(distanceRatio), [distanceRatio]);
+  const distanceResultDb = soundDb + distanceDropDb;
+  const wavelengthM = useMemo(() => calcWavelengthM(frequencyHz), [frequencyHz]);
+  const canalResonanceHz = useMemo(() => calcCanalFundamentalHz(), []);
+
+  const safetyBadge =
+    soundDb >= 120
+      ? { zh: '痛閾危險 (>120 dB)', en: 'Pain Threshold (>120 dB)', color: '#f87171' }
+      : soundDb >= 85
+      ? { zh: '長期暴露有 NIHL 風險 (>85 dB)', en: 'NIHL Risk (>85 dB)', color: '#fbbf24' }
+      : { zh: '安全聽覺範圍 (<85 dB)', en: 'Safe Hearing Range (<85 dB)', color: '#2dd4bf' };
+
+  const chartW = 420;
+  const chartH = 220;
+  const padL = 36;
+  const padR = 14;
+  const padT = 16;
+  const padB = 28;
+  const plotW = chartW - padL - padR;
+  const plotH = chartH - padT - padB;
+
+  const freqToX = (hz: number) => {
+    const t = (Math.log10(hz) - Math.log10(20)) / (Math.log10(16000) - Math.log10(20));
+    return padL + Math.max(0, Math.min(1, t)) * plotW;
+  };
+  const dbToY = (db: number) => {
+    const t = (Math.max(-10, Math.min(140, db)) + 10) / 150;
+    return padT + (1 - t) * plotH;
+  };
+
+  const handleIsoChartClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * chartW;
+    const py = ((e.clientY - rect.top) / rect.height) * chartH;
+    const tx = Math.max(0, Math.min(1, (px - padL) / plotW));
+    const ty = Math.max(0, Math.min(1, 1 - (py - padT) / plotH));
+    const clickedHz = Math.round(Math.pow(10, Math.log10(20) + tx * (Math.log10(16000) - Math.log10(20))));
+    const clampedHz = Math.max(100, Math.min(8000, clickedHz));
+    const clickedDb = Math.round(Math.max(0, Math.min(130, -10 + ty * 150)));
+    onChangeFrequency(clampedHz);
+    onChangeSoundDb(clickedDb);
+  };
+
+  const drumArmLen = Math.max(40, Math.min(86, 48 * leverRatio));
+  const ovalArmLen = 48;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Gauge size={16} color="#fbbf24" />
+          <h2 style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>
+            {lang === 'zh' ? '② 中耳壓強放大（26×）與分貝曲線' : '2. Pressure Amplification (26×) & dB'}
+          </h2>
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            background: 'rgba(15, 23, 42, 0.85)',
+            borderRadius: '6px',
+            padding: '2px',
+            border: '1px solid rgba(148, 163, 184, 0.2)',
+          }}
+        >
+          {(['pressure', 'decibel'] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => setSubMode(m)}
+              style={{
+                padding: '3px 9px',
+                borderRadius: '4px',
+                fontSize: '11px',
+                cursor: 'pointer',
+                border: 'none',
+                fontWeight: subMode === m ? 600 : 400,
+                color: subMode === m ? '#060a12' : '#cbd5e1',
+                background: subMode === m ? '#fbbf24' : 'transparent',
+              }}
+            >
+              {m === 'pressure'
+                ? lang === 'zh'
+                  ? '壓強放大 26×'
+                  : '26× Pressure Gain'
+                : lang === 'zh'
+                ? '分貝 dB & 等響曲線'
+                : 'dB & Equal-Loudness'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {subMode === 'pressure' ? (
+        <>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <button
+              onClick={() => {
+                onChangeAreaRatio(20);
+                onChangeLeverRatio(1.3);
+              }}
+              style={{
+                padding: '4px 8px',
+                borderRadius: '5px',
+                fontSize: '11px',
+                cursor: 'pointer',
+                color: Math.abs(areaRatio - 20) < 0.2 && Math.abs(leverRatio - 1.3) < 0.05 ? '#fef3c7' : '#cbd5e1',
+                background:
+                  Math.abs(areaRatio - 20) < 0.2 && Math.abs(leverRatio - 1.3) < 0.05
+                    ? 'rgba(217, 119, 6, 0.35)'
+                    : 'rgba(15, 23, 42, 0.65)',
+                border: '1px solid rgba(251, 191, 36, 0.4)',
+              }}
+            >
+              {lang === 'zh' ? 'HKDSE 物理預設 (20×1.3 = 26×)' : 'HKDSE Physics (20×1.3 = 26×)'}
+            </button>
+            <button
+              onClick={() => {
+                onChangeAreaRatio(17.2);
+                onChangeLeverRatio(1.3);
+              }}
+              style={{
+                padding: '4px 8px',
+                borderRadius: '5px',
+                fontSize: '11px',
+                cursor: 'pointer',
+                color: '#cbd5e1',
+                background: 'rgba(15, 23, 42, 0.65)',
+                border: '1px solid rgba(148, 163, 184, 0.25)',
+              }}
+            >
+              {lang === 'zh' ? '生理實測 (55/3.2 ≈ 22.4×)' : 'Biometric (17.2×1.3 = 22.4×)'}
+            </button>
+            <button
+              onClick={() => {
+                onChangeAreaRatio(1);
+                onChangeLeverRatio(1);
+              }}
+              style={{
+                padding: '4px 8px',
+                borderRadius: '5px',
+                fontSize: '11px',
+                cursor: 'pointer',
+                color: '#fca5a5',
+                background: 'rgba(127, 29, 29, 0.28)',
+                border: '1px solid rgba(248, 113, 113, 0.35)',
+              }}
+            >
+              {lang === 'zh' ? '停用聽小骨 (1×)' : 'No Ossicles (1×)'}
+            </button>
+          </div>
+
+          <div
+            style={{
+              borderRadius: '8px',
+              background: '#070d18',
+              border: '1px solid rgba(56, 189, 248, 0.22)',
+              padding: '8px',
+            }}
+          >
+            <svg
+              viewBox="0 0 420 198"
+              role="img"
+              aria-label={
+                lang === 'zh'
+                  ? `中耳聽小骨槓桿與面積比示意圖：面積比 ${areaRatio.toFixed(1)} 倍，槓桿比 ${leverRatio.toFixed(2)} 倍，壓強總放大 ${pressure.pressureGain.toFixed(1)} 倍`
+                  : `Middle ear lever and area ratio diagram: ${areaRatio.toFixed(1)}x area ratio, ${leverRatio.toFixed(2)}x lever ratio, total pressure gain ${pressure.pressureGain.toFixed(1)}x`
+              }
+              style={{ width: '100%', height: 'auto', display: 'block' }}
+            >
+              <title>
+                {lang === 'zh' ? '中耳槓桿力矩與鼓膜卵圓窗面積壓強放大圖' : 'Middle Ear Lever Moment & Area Amplification Diagram'}
+              </title>
+              <path d="M 145 20 L 295 20 L 285 36 L 155 36 Z" fill="rgba(148, 163, 184, 0.2)" stroke="#64748b" strokeWidth="1" />
+              <text x="220" y="15" textAnchor="middle" fill="#94a3b8" fontSize="10" fontWeight="600">
+                skull
+              </text>
+
+              <line x1="220" y1="36" x2="220" y2="54" stroke="#94a3b8" strokeWidth="2" />
+              <circle cx="220" cy="54" r="5" fill="#fbbf24" stroke="#060a12" strokeWidth="1.5" />
+              <text x="231" y="51" fill="#fde68a" fontSize="10" fontWeight="600">
+                pivot
+              </text>
+
+              <line x1={220 - drumArmLen} y1="70" x2="215" y2="70" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="3 2" />
+              <text x={220 - drumArmLen - 6} y="73" textAnchor="end" fill="#7dd3fc" fontSize="10" fontWeight="600">
+                d_drum = {leverRatio.toFixed(1)} d_oval
+              </text>
+
+              <line x1="225" y1="70" x2={220 + ovalArmLen} y2="70" stroke="#2dd4bf" strokeWidth="1.5" strokeDasharray="3 2" />
+              <text x={220 + ovalArmLen + 6} y="73" textAnchor="start" fill="#5eead4" fontSize="10" fontWeight="600">
+                d_oval
+              </text>
+
+              <path
+                d={`M ${220 - drumArmLen} 140 L ${220 - drumArmLen * 0.22} 54 L 220 54 L 220 ${54 + ovalArmLen * 1.15} L ${220 + ovalArmLen} 118`}
+                fill="none"
+                stroke="#e2d9c8"
+                strokeWidth="12"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.88"
+              />
+              <circle cx={220 - drumArmLen} cy="140" r="4" fill="#38bdf8" />
+              <circle cx={220 + ovalArmLen} cy="118" r="4" fill="#2dd4bf" />
+
+              <ellipse
+                cx={220 - drumArmLen - 22}
+                cy="140"
+                rx="13"
+                ry={Math.max(16, Math.min(44, 16 + areaRatio * 1.15))}
+                fill="rgba(56, 189, 248, 0.25)"
+                stroke="#38bdf8"
+                strokeWidth="2"
+              />
+              <text x={220 - drumArmLen - 28} y="191" textAnchor="middle" fill="#7dd3fc" fontSize="10" fontWeight="600">
+                A_drum ({areaRatio.toFixed(1)}×)
+              </text>
+
+              <line x1={220 - drumArmLen - 64} y1="140" x2={220 - drumArmLen - 16} y2="140" stroke="#38bdf8" strokeWidth="2.5" />
+              <polygon points={`${220 - drumArmLen - 12},140 ${220 - drumArmLen - 20},135 ${220 - drumArmLen - 20},145`} fill="#38bdf8" />
+              <text x={220 - drumArmLen - 70} y="128" fill="#bae6fd" fontSize="9.5">
+                F_drum
+              </text>
+
+              <ellipse
+                cx={220 + ovalArmLen + 20}
+                cy="118"
+                rx="7"
+                ry={Math.max(7, Math.min(28, 36 / Math.sqrt(Math.max(areaRatio, 1))))}
+                fill="rgba(45, 212, 191, 0.35)"
+                stroke="#2dd4bf"
+                strokeWidth="2"
+              />
+              <text x={220 + ovalArmLen + 24} y="152" textAnchor="middle" fill="#5eead4" fontSize="10" fontWeight="600">
+                A_oval
+              </text>
+
+              <line x1={220 + ovalArmLen + 30} y1="118" x2={220 + ovalArmLen + 78} y2="118" stroke="#fbbf24" strokeWidth="2.8" />
+              <polygon points={`${220 + ovalArmLen + 84},118 ${220 + ovalArmLen + 75},113 ${220 + ovalArmLen + 75},123`} fill="#fbbf24" />
+              <text x={220 + ovalArmLen + 36} y="108" fill="#fde68a" fontSize="10" fontWeight="600">
+                F_oval = {pressure.forceRatio.toFixed(2)} F_drum
+              </text>
+            </svg>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px', color: '#cbd5e1' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>
+                  {lang === 'zh' ? '機制 1 · 面積比 (A_drum / A_oval)' : 'Mechanism 1 · Area Ratio (A_drum / A_oval)'}
+                </span>
+                <span className="mono" style={{ color: '#38bdf8', fontWeight: 600 }}>
+                  {areaRatio.toFixed(1)}× (A_oval = {(1 / areaRatio).toFixed(3)} A_drum)
+                </span>
+              </div>
+              <input
+                type="range"
+                className="med-slider"
+                min={1}
+                max={30}
+                step={0.5}
+                value={areaRatio}
+                onChange={(e) => onChangeAreaRatio(parseFloat(e.target.value))}
+              />
+            </label>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px', color: '#cbd5e1' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>
+                  {lang === 'zh' ? '機制 2 · 聽小骨槓桿力臂比 (d_drum / d_oval)' : 'Mechanism 2 · Lever Ratio (d_drum / d_oval)'}
+                </span>
+                <span className="mono" style={{ color: '#fbbf24', fontWeight: 600 }}>
+                  {leverRatio.toFixed(2)}×
+                </span>
+              </div>
+              <input
+                type="range"
+                className="med-slider"
+                min={0.6}
+                max={2.0}
+                step={0.05}
+                value={leverRatio}
+                onChange={(e) => onChangeLeverRatio(parseFloat(e.target.value))}
+              />
+            </label>
+          </div>
+
+          <div
+            className="mono"
+            style={{
+              padding: '10px 12px',
+              borderRadius: '8px',
+              background: 'rgba(15, 23, 42, 0.72)',
+              border: '1px solid rgba(251, 191, 36, 0.35)',
+              fontSize: '11.5px',
+              lineHeight: 1.65,
+              color: '#e2e8f0',
+            }}
+          >
+            <div style={{ color: '#7dd3fc' }}>
+              1) P = F / A ⇒ A_oval = {(1 / areaRatio).toFixed(3)} A_drum
+            </div>
+            <div style={{ color: '#fde68a' }}>
+              2) Take moment about pivot: F_drum · d_drum = F_oval · d_oval ⇒ F_oval = {leverRatio.toFixed(2)} F_drum
+            </div>
+            <div
+              style={{
+                marginTop: '6px',
+                padding: '6px 8px',
+                borderRadius: '6px',
+                background: 'rgba(251, 191, 36, 0.14)',
+                border: '1px solid rgba(251, 191, 36, 0.5)',
+                color: '#fef08a',
+                fontWeight: 700,
+                fontSize: '12.5px',
+              }}
+            >
+              P_oval = F_oval / A_oval = {pressure.pressureGain.toFixed(1)} P_drum (+{pressure.dbGain.toFixed(1)} dB)
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Everyday Sound Level Presets + SIL Log10 Calculator + Distance Square-Inverse Law */}
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: '8px',
+              background: 'rgba(15, 23, 42, 0.65)',
+              border: '1px solid rgba(56, 189, 248, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 600 }}>
+                <Calculator size={14} color="#38bdf8" />
+                {lang === 'zh' ? '聲強級 SIL (I₀ = 10⁻¹² W m⁻²)' : 'Sound Intensity Level SIL (I₀ = 10⁻¹² W m⁻²)'}
+              </span>
+              <span className="mono" style={{ fontSize: '10.5px', color: safetyBadge.color }}>
+                {safetyBadge[lang]}
+              </span>
+            </div>
+
+            {/* Everyday Sound Source Presets */}
+            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+              {EVERYDAY_DB_PRESETS.map((p) => {
+                const active = Math.abs(soundDb - p.db) <= 1;
+                const warnCol = p.db >= 120 ? '#f87171' : p.db >= 85 ? '#fbbf24' : '#38bdf8';
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => onChangeSoundDb(p.db)}
+                    style={{
+                      padding: '2.5px 6.5px',
+                      borderRadius: '4px',
+                      fontSize: '10.5px',
+                      cursor: 'pointer',
+                      color: active ? '#060a12' : '#cbd5e1',
+                      fontWeight: active ? 700 : 400,
+                      background: active ? warnCol : 'rgba(7, 12, 22, 0.72)',
+                      border: `1px solid ${warnCol}55`,
+                    }}
+                  >
+                    {p[lang]} dB
+                  </button>
+                );
+              })}
+            </div>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px', color: '#cbd5e1' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>{lang === 'zh' ? '聲強級 L₁ (SIL)' : 'Level L₁ (SIL)'}</span>
+                <span className="mono" style={{ color: '#38bdf8', fontWeight: 700 }}>
+                  {soundDb} dB → I = {formatSciIntensity(intensity)}
+                </span>
+              </div>
+              <input
+                type="range"
+                className="med-slider"
+                min={0}
+                max={130}
+                step={1}
+                value={soundDb}
+                onChange={(e) => onChangeSoundDb(parseInt(e.target.value, 10))}
+              />
+            </label>
+
+            {/* N Identical Sources vs Inverse-Square Distance Comparison */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '11px', color: '#cbd5e1' }}>
+                {lang === 'zh' ? 'N 個相同聲源疊加：' : 'N Identical Sources:'}
+              </span>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                {[1, 2, 4, 10].map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => setNSources(n)}
+                    className="mono"
+                    style={{
+                      padding: '2px 7px',
+                      borderRadius: '4px',
+                      fontSize: '10.5px',
+                      cursor: 'pointer',
+                      color: nSources === n ? '#060a12' : '#cbd5e1',
+                      background: nSources === n ? '#2dd4bf' : 'rgba(15, 23, 42, 0.8)',
+                      border: '1px solid rgba(45, 212, 191, 0.35)',
+                    }}
+                  >
+                    N={n}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mono" style={{ fontSize: '10.8px', color: '#5eead4' }}>
+              L_total = {soundDb} + 10·log₁₀({nSources}) = <strong>{combinedDb.toFixed(2)} dB</strong>
+              {nSources === 2 && (lang === 'zh' ? '（加倍僅 +3.01 dB）' : ' (+3.01 dB only)')}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap', paddingTop: '4px', borderTop: '1px solid rgba(148,163,184,0.14)' }}>
+              <span style={{ fontSize: '11px', color: '#cbd5e1' }}>
+                {lang === 'zh' ? '點聲源距離倍數 (I ∝ 1/r²)：' : 'Distance Ratio (I ∝ 1/r²):'}
+              </span>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                {[1, 2, 4, 10].map((r) => (
+                  <button
+                    key={r}
+                    onClick={() => setDistanceRatio(r)}
+                    className="mono"
+                    style={{
+                      padding: '2px 7px',
+                      borderRadius: '4px',
+                      fontSize: '10.5px',
+                      cursor: 'pointer',
+                      color: distanceRatio === r ? '#060a12' : '#cbd5e1',
+                      background: distanceRatio === r ? '#fbbf24' : 'rgba(15, 23, 42, 0.8)',
+                      border: '1px solid rgba(251, 191, 36, 0.35)',
+                    }}
+                  >
+                    {r}× r₀
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mono" style={{ fontSize: '10.8px', color: '#fde68a' }}>
+              ΔL = 10·log₁₀(1/{distanceRatio}²) = {distanceDropDb.toFixed(2)} dB →{' '}
+              <strong>{distanceResultDb.toFixed(1)} dB</strong>
+              {distanceRatio === 2 && (lang === 'zh' ? '（距離加倍約跌 6 dB）' : ' (~ -6 dB at 2× dist)')}
+            </div>
+          </div>
+
+          {/* Wave & Ear Canal Standing Wave Resonance Link */}
+          <div
+            style={{
+              padding: '8px 10px',
+              borderRadius: '8px',
+              background: 'rgba(14, 116, 144, 0.14)',
+              border: '1px solid rgba(56, 189, 248, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '3px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', fontWeight: 600, color: '#7dd3fc' }}>
+              <Radio size={13} />
+              <span>{lang === 'zh' ? '波動連結：聲速、波長與外耳道駐波共振' : 'Wave Link: Speed, Wavelength & Canal Resonance'}</span>
+            </div>
+            <div className="mono" style={{ fontSize: '10.8px', color: '#cbd5e1', lineHeight: 1.55 }}>
+              v ≈ {SPEED_OF_SOUND} m s⁻¹ · λ = v/f = <strong>{wavelengthM.toFixed(3)} m</strong> · f₁ = v/(4L) ≈{' '}
+              <strong>{canalResonanceHz.toFixed(0)} Hz</strong> (L ≈ 0.025 m)
+            </div>
+          </div>
+
+          {/* Approximate ISO 226 Equal-Loudness Curve Chart */}
+          <div
+            style={{
+              padding: '8px',
+              borderRadius: '8px',
+              background: '#070d18',
+              border: '1px solid rgba(56, 189, 248, 0.22)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '2px', gap: '4px', flexWrap: 'wrap' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', fontWeight: 600, color: '#e2e8f0' }}>
+                <Activity size={13} color="#2dd4bf" />
+                {lang === 'zh' ? 'ISO 226 等響曲線（示意／近似）' : 'ISO 226 Equal-Loudness Contours (Approx.)'}
+              </span>
+              <span className="mono" style={{ fontSize: '10.5px', color: '#5eead4' }}>
+                {frequencyHz} Hz · {soundDb} dB (SIL)
+              </span>
+            </div>
+            <div style={{ fontSize: '10.5px', color: '#94a3b8', marginBottom: '4px' }}>
+              {lang === 'zh'
+                ? '響度（phon）≠ 聲強級（dB）：同一等響線在不同頻率需不同 dB，~3–4 kHz 聽閾最低。'
+                : 'Loudness (phon) ≠ SIL (dB): equal perceived loudness spans varied dB across frequencies, dipping around 3–4 kHz.'}
+            </div>
+
+            <svg
+              viewBox={`0 0 ${chartW} ${chartH}`}
+              role="img"
+              aria-label={
+                lang === 'zh'
+                  ? '近似 ISO 226 等響曲線圖表，橫軸為頻率 20 至 16000 赫茲，縱軸為聲強級分貝，顯示 3 至 4 kHz 最敏感區域'
+                  : 'Approximate ISO 226 equal-loudness contour chart plotting dB SPL against logarithmic frequency'
+              }
+              onClick={handleIsoChartClick}
+              style={{ width: '100%', height: 'auto', display: 'block', cursor: 'crosshair' }}
+            >
+              <title>{lang === 'zh' ? '近似 ISO 226 等響曲線圖（點擊調整頻率與分貝）' : 'Approximate ISO 226 Contours'}</title>
+              <rect
+                x={freqToX(2500)}
+                y={padT}
+                width={freqToX(4500) - freqToX(2500)}
+                height={plotH}
+                fill="rgba(45, 212, 191, 0.12)"
+              />
+              <text x={freqToX(3400)} y={padT + 11} textAnchor="middle" fill="#5eead4" fontSize="8.5">
+                ~3–4 kHz
+              </text>
+
+              {[0, 20, 40, 60, 80, 100, 120].map((d) => (
+                <g key={d}>
+                  <line x1={padL} y1={dbToY(d)} x2={chartW - padR} y2={dbToY(d)} stroke="rgba(148,163,184,0.12)" />
+                  <text x={padL - 4} y={dbToY(d) + 3} textAnchor="end" fill="#64748b" fontSize="8.5">
+                    {d}
+                  </text>
+                </g>
+              ))}
+
+              {[50, 100, 500, 1000, 4000, 10000].map((f) => (
+                <g key={f}>
+                  <line x1={freqToX(f)} y1={padT} x2={freqToX(f)} y2={chartH - padB} stroke="rgba(148,163,184,0.12)" />
+                  <text x={freqToX(f)} y={chartH - 10} textAnchor="middle" fill="#64748b" fontSize="8.5">
+                    {f >= 1000 ? `${f / 1000}k` : f}
+                  </text>
+                </g>
+              ))}
+
+              {ISO226_CONTOURS.map((curve) => {
+                const pts = ISO226_FREQS.map((f, i) => `${freqToX(f).toFixed(1)},${dbToY(curve.dbValues[i]).toFixed(1)}`).join(' ');
+                return (
+                  <g key={curve.phon}>
+                    <polyline
+                      points={pts}
+                      fill="none"
+                      stroke={curve.color}
+                      strokeWidth={curve.phon === 0 ? 1.4 : 1.7}
+                      strokeDasharray={curve.phon === 0 ? '4 3' : undefined}
+                      opacity={0.85}
+                    />
+                    <text
+                      x={freqToX(1000) + 4}
+                      y={dbToY(curve.dbValues[6]) - 3}
+                      fill={curve.color}
+                      fontSize="8"
+                    >
+                      {curve.phon}p
+                    </text>
+                  </g>
+                );
+              })}
+
+              <circle
+                cx={freqToX(frequencyHz)}
+                cy={dbToY(soundDb)}
+                r="5.5"
+                fill="#fbbf24"
+                stroke="#060a12"
+                strokeWidth="1.5"
+              />
+            </svg>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

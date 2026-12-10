@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.cache/
+.agents/
+assets/build/
+assets/raw/
+assets/renders/
+references/
+debug.log
+*.blend1
+.DS_Store
+Thumbs.db

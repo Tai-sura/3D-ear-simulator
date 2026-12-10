@@ -1,0 +1,462 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Eye, Pause, Play, Sparkles, Zap } from 'lucide-react';
+import { CameraPresetId, EarPartId, Language } from '../../data/earAnatomy';
+import {
+  BIOLOGY_TRANSDUCTION_STEPS,
+  PHYSICS_TRANSDUCTION_STEPS,
+  PathologyId,
+  TransductionStageType,
+} from '../../data/phase2Data';
+
+interface TransductionPanelProps {
+  lang: Language;
+  frequencyHz: number;
+  soundDb: number;
+  pressureGain: number;
+  pathology: PathologyId;
+  motionEnabled: boolean;
+  teachMode?: boolean;
+  onHighlightParts: (ids: EarPartId[], preset?: CameraPresetId) => void;
+}
+
+const STAGE_BADGE: Record<
+  TransductionStageType,
+  { zh: string; en: string; bg: string; color: string; border: string }
+> = {
+  acoustic: {
+    zh: '聲波 Acoustic',
+    en: 'Acoustic Wave',
+    bg: 'rgba(56, 189, 248, 0.16)',
+    color: '#7dd3fc',
+    border: 'rgba(56, 189, 248, 0.4)',
+  },
+  mechanical: {
+    zh: '機械振動 Mechanical',
+    en: 'Mechanical',
+    bg: 'rgba(251, 191, 36, 0.16)',
+    color: '#fde68a',
+    border: 'rgba(251, 191, 36, 0.45)',
+  },
+  fluid: {
+    zh: '液體波動 Fluid',
+    en: 'Fluid Wave',
+    bg: 'rgba(45, 212, 191, 0.16)',
+    color: '#5eead4',
+    border: 'rgba(45, 212, 191, 0.4)',
+  },
+  electrical: {
+    zh: '電訊號 Electrical',
+    en: 'Electrical Impulse',
+    bg: 'rgba(167, 139, 250, 0.2)',
+    color: '#ddd6fe',
+    border: 'rgba(167, 139, 250, 0.48)',
+  },
+};
+
+export const TransductionPanel: React.FC<TransductionPanelProps> = ({
+  lang,
+  frequencyHz,
+  soundDb,
+  pressureGain,
+  pathology,
+  motionEnabled,
+  teachMode = false,
+  onHighlightParts,
+}) => {
+  const [syllabusTrack, setSyllabusTrack] = useState<'physics' | 'biology'>('physics');
+  const [stepIdx, setStepIdx] = useState<number>(0);
+  const [autoPlay, setAutoPlay] = useState<boolean>(false);
+  const [revealedInTeach, setRevealedInTeach] = useState<boolean>(false);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const steps = syllabusTrack === 'physics' ? PHYSICS_TRANSDUCTION_STEPS : BIOLOGY_TRANSDUCTION_STEPS;
+  const activeStep = steps[Math.min(stepIdx, steps.length - 1)];
+
+  useEffect(() => {
+    onHighlightParts(activeStep.highlightParts, activeStep.cameraPreset);
+    setRevealedInTeach(false);
+  }, [activeStep, onHighlightParts]);
+
+  useEffect(() => {
+    if (!autoPlay) return;
+    const timer = window.setInterval(() => {
+      setStepIdx((prev) => (prev + 1) % steps.length);
+    }, 2600);
+    return () => window.clearInterval(timer);
+  }, [autoPlay, steps.length]);
+
+  useEffect(() => {
+    setStepIdx(0);
+  }, [syllabusTrack]);
+
+  // Live 3-channel oscilloscope: Sound Pressure -> Mechanical Vibration -> Electrical Nerve Impulses
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    let phase = 0;
+    let lastTs = performance.now();
+
+    const draw = (now: number) => {
+      const dt = Math.min((now - lastTs) / 1000, 0.05);
+      lastTs = now;
+      if (motionEnabled) {
+        phase += dt * 3.8;
+      }
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = canvas.clientWidth || 440;
+      const cssH = canvas.clientHeight || 190;
+      if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#070c16';
+      ctx.fillRect(0, 0, cssW, cssH);
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+      ctx.lineWidth = 1;
+      for (let g = 1; g <= 5; g++) {
+        const gx = (cssW * g) / 6;
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, cssH);
+        ctx.stroke();
+      }
+      const rowH = cssH / 3;
+      for (let r = 1; r < 3; r++) {
+        ctx.beginPath();
+        ctx.moveTo(0, rowH * r);
+        ctx.lineTo(cssW, rowH * r);
+        ctx.stroke();
+      }
+
+      const dbNorm = Math.max(0.25, Math.min(1.0, (soundDb - 20) / 80));
+      const cycles = 2.0 + 4.5 * ((Math.log10(frequencyHz) - 2.0) / 1.9);
+      const mechGain =
+        pathology === 'conductiveLoss'
+          ? 0.18
+          : pathology === 'blockedEustachian'
+          ? 0.28
+          : pathology === 'boneConduction'
+          ? 0.12
+          : Math.min(1.15, (pressureGain / 26) * 0.96);
+      const nihlAtten = pathology === 'nihl' && frequencyHz > 2500 ? 0.16 : 1.0;
+      const elecStrength =
+        (pathology === 'conductiveLoss'
+          ? 0.22
+          : pathology === 'blockedEustachian'
+          ? 0.34
+          : pathology === 'boneConduction'
+          ? 0.92
+          : 1.0) *
+        nihlAtten *
+        dbNorm;
+
+      const labels = [
+        {
+          yMid: rowH * 0.5,
+          color: '#38bdf8',
+          title: lang === 'zh' ? '① 聲波氣壓 ΔP(t)' : '1. Acoustic ΔP(t)',
+        },
+        {
+          yMid: rowH * 1.5,
+          color: '#fbbf24',
+          title: lang === 'zh' ? `② 聽小骨機械振動 (${pressureGain.toFixed(1)}×)` : `2. Mechanical (${pressureGain.toFixed(1)}×)`,
+        },
+        {
+          yMid: rowH * 2.5,
+          color: '#34d399',
+          title: lang === 'zh' ? '③ 聽神經電訊號脈衝' : '3. Electrical Nerve Impulses',
+        },
+      ];
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let x = 0; x <= cssW; x += 2) {
+        const u = x / cssW;
+        const y = labels[0].yMid - Math.sin(u * Math.PI * 2 * cycles - phase) * (rowH * 0.31 * dbNorm);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      for (let x = 0; x <= cssW; x += 2) {
+        const u = x / cssW;
+        const amp = rowH * 0.34 * dbNorm * mechGain;
+        const y = labels[1].yMid - Math.sin(u * Math.PI * 2 * cycles - phase + 0.35) * amp;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      const spikeCount = Math.max(2, Math.round(3 + elecStrength * 8));
+      for (let x = 0; x <= cssW; x += 1.5) {
+        const u = (x / cssW + (motionEnabled ? phase * 0.04 : 0)) % 1.0;
+        const pos = u * spikeCount;
+        const frac = pos - Math.floor(pos);
+        let spike = 0;
+        if (frac < 0.14) {
+          spike = Math.sin((frac / 0.14) * Math.PI);
+        } else if (frac < 0.24) {
+          spike = -0.26 * Math.sin(((frac - 0.14) / 0.1) * Math.PI);
+        }
+        const y = labels[2].yMid + rowH * 0.20 - spike * (rowH * 0.50 * Math.max(0.15, elecStrength));
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      ctx.font = '600 10.5px Inter, sans-serif';
+      for (const lb of labels) {
+        ctx.fillStyle = lb.color;
+        ctx.fillText(lb.title, 8, lb.yMid - rowH * 0.26);
+      }
+      ctx.restore();
+
+      if (motionEnabled) {
+        rafId = requestAnimationFrame(draw);
+      }
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [frequencyHz, soundDb, pressureGain, pathology, motionEnabled, lang]);
+
+  const showDetails = !teachMode || revealedInTeach;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Zap size={16} color="#38bdf8" />
+          <h2 style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>
+            {lang === 'zh' ? '① 聽覺訊號三態轉換示範' : '1. Sound → Mechanical → Electrical Transduction'}
+          </h2>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div
+            style={{
+              display: 'flex',
+              background: 'rgba(15, 23, 42, 0.85)',
+              borderRadius: '6px',
+              padding: '2px',
+              border: '1px solid rgba(148, 163, 184, 0.2)',
+            }}
+          >
+            {(['physics', 'biology'] as const).map((track) => (
+              <button
+                key={track}
+                onClick={() => {
+                  setAutoPlay(false);
+                  setSyllabusTrack(track);
+                }}
+                style={{
+                  padding: '3px 9px',
+                  borderRadius: '4px',
+                  fontSize: '11px',
+                  cursor: 'pointer',
+                  border: 'none',
+                  fontWeight: syllabusTrack === track ? 600 : 400,
+                  color: syllabusTrack === track ? '#060a12' : '#cbd5e1',
+                  background: syllabusTrack === track ? '#38bdf8' : 'transparent',
+                }}
+              >
+                {track === 'physics'
+                  ? lang === 'zh'
+                    ? '物理 6 步'
+                    : 'Physics (6)'
+                  : lang === 'zh'
+                  ? '生物 9 步'
+                  : 'Biology (9)'}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={() => setAutoPlay((v) => !v)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '4px 9px',
+              borderRadius: '6px',
+              fontSize: '11px',
+              cursor: 'pointer',
+              color: autoPlay ? '#fef3c7' : '#e2e8f0',
+              background: autoPlay ? 'rgba(217, 119, 6, 0.35)' : 'rgba(15, 23, 42, 0.75)',
+              border: `1px solid ${autoPlay ? 'rgba(251, 191, 36, 0.55)' : 'rgba(148, 163, 184, 0.25)'}`,
+            }}
+          >
+            {autoPlay ? <Pause size={12} /> : <Play size={12} />}
+            <span>{autoPlay ? (lang === 'zh' ? '暫停導覽' : 'Pause') : lang === 'zh' ? '自動導覽' : 'Auto Tour'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Live 3-Channel Signal Oscilloscope */}
+      <div
+        style={{
+          borderRadius: '8px',
+          overflow: 'hidden',
+          border: '1px solid rgba(56, 189, 248, 0.24)',
+          background: '#070c16',
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          aria-label={lang === 'zh' ? '聲波轉機械振動與電訊號三通道示波器' : '3-channel acoustic, mechanical and electrical oscilloscope'}
+          style={{ width: '100%', height: '188px', display: 'block' }}
+        />
+      </div>
+
+      {/* Active Step Spotlight (with Teach-Mode Ask-First Hide/Reveal) */}
+      <div
+        style={{
+          padding: '11px 12px',
+          borderRadius: '8px',
+          background: 'rgba(14, 116, 144, 0.16)',
+          border: '1px solid rgba(56, 189, 248, 0.35)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '6px' }}>
+          <span
+            className="mono"
+            style={{
+              fontSize: '10px',
+              padding: '2px 7px',
+              borderRadius: '4px',
+              background: STAGE_BADGE[activeStep.stageType].bg,
+              color: STAGE_BADGE[activeStep.stageType].color,
+              border: `1px solid ${STAGE_BADGE[activeStep.stageType].border}`,
+            }}
+          >
+            {activeStep.energyTag[lang]}
+          </span>
+          <span className="mono" style={{ fontSize: '10.5px', color: '#94a3b8' }}>
+            STEP {activeStep.index} / {steps.length}
+          </span>
+        </div>
+
+        <h3 style={{ fontSize: '13.5px', fontWeight: 700, color: '#f8fafc', marginBottom: '4px' }}>
+          {showDetails
+            ? activeStep.title[lang]
+            : lang === 'zh'
+            ? `步驟 ${activeStep.index}（投影提問中：觀察左側高亮構造…）`
+            : `Step ${activeStep.index} (Ask class about highlighted 3D structure...)`}
+        </h3>
+
+        {showDetails ? (
+          <p style={{ fontSize: '12px', lineHeight: 1.55, color: '#cbd5e1' }}>
+            {activeStep.detail[lang]}
+          </p>
+        ) : (
+          <button
+            onClick={() => setRevealedInTeach(true)}
+            style={{
+              marginTop: '4px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '4px 10px',
+              borderRadius: '5px',
+              fontSize: '11.5px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              color: '#060a12',
+              background: '#fbbf24',
+              border: 'none',
+            }}
+          >
+            <Eye size={12} />
+            <span>{lang === 'zh' ? '揭示此步名稱與機制' : 'Reveal Step & Mechanism'}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Interactive Step Timeline */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+        {steps.map((st, idx) => {
+          const isCur = idx === stepIdx;
+          const badge = STAGE_BADGE[st.stageType];
+          const masked = teachMode && idx > stepIdx && !revealedInTeach;
+          return (
+            <button
+              key={st.id}
+              onClick={() => {
+                setAutoPlay(false);
+                setStepIdx(idx);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                textAlign: 'left',
+                padding: '7px 10px',
+                borderRadius: '7px',
+                cursor: 'pointer',
+                background: isCur ? 'rgba(14, 116, 144, 0.35)' : 'rgba(15, 23, 42, 0.48)',
+                border: `1px solid ${isCur ? 'rgba(56, 189, 248, 0.65)' : 'rgba(148, 163, 184, 0.14)'}`,
+                color: isCur ? '#f8fafc' : '#cbd5e1',
+              }}
+            >
+              <span style={{ fontSize: '12px', fontWeight: isCur ? 600 : 400 }}>
+                {masked ? `${st.index}. ???` : st.title[lang]}
+              </span>
+              <span
+                className="mono"
+                style={{
+                  fontSize: '9.5px',
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  whiteSpace: 'nowrap',
+                  background: badge.bg,
+                  color: badge.color,
+                  border: `1px solid ${badge.border}`,
+                }}
+              >
+                {badge[lang]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '6px',
+          fontSize: '11px',
+          color: '#94a3b8',
+          padding: '6px 8px',
+          borderRadius: '6px',
+          background: 'rgba(15, 23, 42, 0.45)',
+        }}
+      >
+        <Sparkles size={13} color="#fde047" />
+        <span>
+          {lang === 'zh'
+            ? '觀察左側 3D 聽神經：藍色聲波與黃色電脈衝球會隨步驟與病理即時連動。'
+            : 'Watch the 3D auditory nerve: glowing electrical impulse spheres travel toward the brain in real time.'}
+        </span>
+      </div>
+    </div>
+  );
+};
