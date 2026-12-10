@@ -14,7 +14,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 BLEND_IN = ROOT_DIR / "assets" / "build" / "human_ear.blend"
 OUT_DIR = ROOT_DIR / "assets" / "renders"
 
-CUTAWAY_CAPS = {"Temporal_Bone_Front", "Auditory_Canal_Front", "Cochlea_Shell_Front"}
+CUTAWAY_CAPS = {"Auditory_Canal_Front", "Cochlea_Shell_Front", "Eustachian_Tube_Front"}
 
 
 def setup_studio_lighting(scene: bpy.types.Scene) -> None:

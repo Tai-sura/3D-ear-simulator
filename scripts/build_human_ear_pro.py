@@ -590,44 +590,41 @@ def build_bridging_auditory_canal(col: bpy.types.Collection, pinna_meatus: Vecto
         return c, ry, rz, bevel_dx, w_t
 
     if is_front:
-        nt_front = 26
-        t_start = (t_split_idx + 0.25) / (nt - 1)
-        ang_start = math.pi * 0.5
-        ang_end = math.pi * 1.5
-        in_rings, out_rings = [], []
-        for it in range(nt_front):
-            t = t_start + (1.0 - t_start) * (it / (nt_front - 1))
+        # Seamless 360-deg closed exterior tube cleanly enveloping Auditory_Canal
+        # Inner offset blends from +0.008 laterally (clearing Pinna bore) to -0.006 medially (clearing Auditory_Canal)
+        full_in, full_out = [], []
+        for it in range(nt):
+            t = 0.005 + 0.990 * (it / (nt - 1))
             c, ry, rz, bevel_scale, w_t = canal_section(t)
+            u_pin = min(1.0, max(0.0, (t - 0.22) / 0.08))
+            s_pin = u_pin * u_pin * (3.0 - 2.0 * u_pin)
+            r_in_off = 0.008 * (1.0 - s_pin) + (-0.006) * s_pin
+            ry_in, rz_in = ry + r_in_off, rz + r_in_off
+            ry_out, rz_out = ry + w_t + 0.006, rz + w_t + 0.006
             in_r, out_r = [], []
-            for ia in range(na_half + 1):
-                ang = ang_start + (ang_end - ang_start) * (ia / na_half)
+            for j in range(na_full):
+                ang = 2.0 * math.pi * (j / na_full)
                 dy, dz = math.cos(ang), math.sin(ang)
                 bdx = bevel_scale * dz
-                p_in = Vector((c.x + bdx, c.y + dy * ry, c.z + dz * rz))
-                p_out = Vector((c.x + bdx, c.y + dy * (ry + w_t), c.z + dz * (rz + w_t)))
-                if ia in (0, na_half):
-                    p_in.y = y_split
-                    p_out.y = y_split
+                p_in = Vector((c.x + bdx, c.y + dy * ry_in, c.z + dz * rz_in))
+                p_out = Vector((c.x + bdx, c.y + dy * ry_out, c.z + dz * rz_out))
                 in_r.append(bm.verts.new(p_in))
                 out_r.append(bm.verts.new(p_out))
-            in_rings.append(in_r)
-            out_rings.append(out_r)
+            full_in.append(in_r)
+            full_out.append(out_r)
 
-        for it in range(nt_front - 1):
-            for ia in range(na_half):
-                bm.faces.new((in_rings[it][ia], in_rings[it + 1][ia],
-                              in_rings[it + 1][ia + 1], in_rings[it][ia + 1]))
-                bm.faces.new((out_rings[it][ia], out_rings[it][ia + 1],
-                              out_rings[it + 1][ia + 1], out_rings[it + 1][ia]))
-            bm.faces.new((in_rings[it][0], out_rings[it][0],
-                          out_rings[it + 1][0], in_rings[it + 1][0]))
-            bm.faces.new((in_rings[it][-1], in_rings[it + 1][-1],
-                          out_rings[it + 1][-1], out_rings[it][-1]))
-        for ia in range(na_half):
-            bm.faces.new((in_rings[0][ia], in_rings[0][ia + 1],
-                          out_rings[0][ia + 1], out_rings[0][ia]))
-            bm.faces.new((in_rings[-1][ia], out_rings[-1][ia],
-                          out_rings[-1][ia + 1], in_rings[-1][ia + 1]))
+        for it in range(nt - 1):
+            for j in range(na_full):
+                jn = (j + 1) % na_full
+                bm.faces.new((full_in[it][j], full_in[it + 1][j],
+                              full_in[it + 1][jn], full_in[it][jn]))
+                bm.faces.new((full_out[it][j], full_out[it][jn],
+                              full_out[it + 1][jn], full_out[it + 1][j]))
+        # Closed annular caps at lateral (it=0) and medial (it=nt-1) ends
+        for j in range(na_full):
+            jn = (j + 1) % na_full
+            bm.faces.new((full_in[0][j], full_in[0][jn], full_out[0][jn], full_out[0][j]))
+            bm.faces.new((full_in[-1][j], full_out[-1][j], full_out[-1][jn], full_in[-1][jn]))
     else:
         # Lateral full 360-deg rings (it = 0 .. t_split_idx)
         full_in, full_out = [], []
@@ -807,6 +804,65 @@ def build_eustachian_tube(col: bpy.types.Collection, start_pt: Vector,
     return ob
 
 
+def build_eustachian_tube_full(col: bpy.types.Collection, start_pt: Vector) -> bpy.types.Object:
+    """Build full 360-deg closed Eustachian Tube exterior shell (no cutaway slit)."""
+    bm = bmesh.new()
+    nt, na_full, wall, r_off = 26, 32, 0.038, 0.006
+    pts, rads = [], []
+    for i in range(nt):
+        t = 0.008 + 0.984 * (i / (nt - 1))
+        x = start_pt.x + 1.02 * (t ** 1.04)
+        y = start_pt.y - 0.10 * math.sin(math.pi * 0.5 * t)
+        z = start_pt.z - 1.04 * t + 0.06 * math.sin(math.pi * t)
+        r = 0.054 - 0.012 * math.exp(-((t - 0.24) ** 2) / 0.05) + 0.058 * (t ** 1.55)
+        pts.append(Vector((x, y, z)))
+        rads.append(r)
+
+    tangents = []
+    for i in range(nt):
+        if i == 0:
+            tangents.append((pts[1] - pts[0]).normalized())
+        elif i == nt - 1:
+            tangents.append((pts[-1] - pts[-2]).normalized())
+        else:
+            tangents.append((pts[i + 1] - pts[i - 1]).normalized())
+
+    in_rings, out_rings = [], []
+    for i in range(nt):
+        tvec = tangents[i]
+        n_lat = tvec.cross(Vector((0.0, 1.0, 0.0))).normalized()
+        n_back = n_lat.cross(tvec).normalized()
+        if n_back.y < 0:
+            n_back.negate()
+        ir_list, or_list = [], []
+        r_in = rads[i] + r_off
+        r_out = r_in + wall
+        for ia in range(na_full):
+            ang = 2.0 * math.pi * (ia / na_full)
+            dv = n_back * math.cos(ang) + n_lat * math.sin(ang)
+            ir_list.append(bm.verts.new(pts[i] + dv * r_in))
+            or_list.append(bm.verts.new(pts[i] + dv * r_out))
+        in_rings.append(ir_list)
+        out_rings.append(or_list)
+
+    for i in range(nt - 1):
+        for ia in range(na_full):
+            inext = (ia + 1) % na_full
+            bm.faces.new((in_rings[i][ia], in_rings[i + 1][ia],
+                          in_rings[i + 1][inext], in_rings[i][inext]))
+            bm.faces.new((out_rings[i][ia], out_rings[i][inext],
+                          out_rings[i + 1][inext], out_rings[i + 1][ia]))
+    for ia in range(na_full):
+        inext = (ia + 1) % na_full
+        bm.faces.new((in_rings[0][ia], in_rings[0][inext], out_rings[0][inext], out_rings[0][ia]))
+        bm.faces.new((in_rings[-1][ia], out_rings[-1][ia], out_rings[-1][inext], in_rings[-1][inext]))
+
+    ob = new_mesh_object("Eustachian_Tube_Front", bm, col)
+    cleanup_bmesh_object(ob)
+    apply_subsurf(ob, levels=1)
+    return ob
+
+
 # ---------------------------------------------------------------------------
 # Cutaway Cochlea Interior Fitted to 1.18x-Scaled Real Z-Anatomy Cochlea
 # ---------------------------------------------------------------------------
@@ -906,6 +962,86 @@ def build_cochlea_cutaway_back(col: bpy.types.Collection, coch_center: Vector) -
 
     ob = new_mesh_object("Cochlea_Shell_Back", bm, col)
     apply_subsurf(ob, levels=1)
+    return ob
+
+
+def build_cochlea_full_shell(col: bpy.types.Collection, coch_center: Vector) -> bpy.types.Object:
+    """Build watertight 360-deg closed spiral snail shell for Exterior & X-Ray modes."""
+    bm = bmesh.new()
+    nu, na_full, wall_ext = 128, 24, 0.032
+    rings = []
+    p0, t0, _, _, _, r0_base = _cochlea_spine(0.0, coch_center)
+    p1, t1, _, _, _, r1_base = _cochlea_spine(1.0, coch_center)
+
+    for iu in range(nu):
+        u = iu / (nu - 1)
+        pt, tangent, radial, _, _, tr = _cochlea_spine(u, coch_center)
+        cut_n = radial - tangent * radial.dot(tangent)
+        if cut_n.length < 1e-4:
+            cut_n = Vector((0.0, -1.0, 0.0)) - tangent * (-tangent.y)
+        cut_n.normalize()
+        binorm = tangent.cross(cut_n).normalized()
+        r_out = tr + wall_ext
+        ring = []
+        for ia in range(na_full):
+            ang = 2.0 * math.pi * (ia / na_full)
+            od = (cut_n * math.cos(ang) + binorm * math.sin(ang)).normalized()
+            ring.append(bm.verts.new(pt + od * r_out))
+        rings.append(ring)
+
+    for iu in range(nu - 1):
+        for ia in range(na_full):
+            inext = (ia + 1) % na_full
+            bm.faces.new((rings[iu][ia], rings[iu][inext], rings[iu + 1][inext], rings[iu + 1][ia]))
+
+    # Dome caps at basal start (u=0) and cupola apex (u=1)
+    cap0 = bm.verts.new(p0 - t0 * ((r0_base + wall_ext) * 0.45))
+    cap1 = bm.verts.new(p1 + t1 * ((r1_base + wall_ext) * 0.45))
+    for ia in range(na_full):
+        inext = (ia + 1) % na_full
+        bm.faces.new((cap0, rings[0][inext], rings[0][ia]))
+        bm.faces.new((cap1, rings[-1][ia], rings[-1][inext]))
+
+    # Solid central modiolus core + short basal vestibule bridge so turns & vestibule fuse seamlessly
+    ax = Vector((0.68, -0.66, 0.28)).normalized()
+    e1 = Vector((0.0, 0.0, 1.0)).cross(ax).normalized()
+    e2 = ax.cross(e1).normalized()
+    mod_origin = coch_center + Vector((0.02, 0.08, -0.02)) * INNER_SCALE
+    mod_base = mod_origin - ax * 0.024
+    mod_len = 0.33 * INNER_SCALE + 0.024
+    m_rings = []
+    for k in range(14):
+        uk = k / 13.0
+        center = mod_base + ax * (mod_len * uk)
+        r_mod = 0.088 * INNER_SCALE * (1.0 - 0.58 * uk)
+        ring = [bm.verts.new(center + (e1 * math.cos(2 * math.pi * j / 24) + e2 * math.sin(2 * math.pi * j / 24)) * r_mod)
+                for j in range(24)]
+        m_rings.append(ring)
+    for k in range(13):
+        for j in range(24):
+            jn = (j + 1) % 24
+            bm.faces.new((m_rings[k][j], m_rings[k][jn], m_rings[k + 1][jn], m_rings[k + 1][j]))
+    c0 = bm.verts.new(mod_base - ax * 0.004)
+    c1 = bm.verts.new(mod_origin + ax * (0.355 * INNER_SCALE))
+    for j in range(24):
+        jn = (j + 1) % 24
+        bm.faces.new((c0, m_rings[0][jn], m_rings[0][j]))
+        bm.faces.new((c1, m_rings[-1][j], m_rings[-1][jn]))
+
+    add_swept_tube_to_bm(
+        bm,
+        [p0, p0.lerp(Vector((0.68, 0.03, 0.10)), 0.5), Vector((0.68, 0.03, 0.10))],
+        [r0_base + wall_ext, 0.078, 0.082],
+        sides=20,
+        cap_start=True,
+        cap_end=True,
+    )
+
+    ob = new_mesh_object("Cochlea_Shell_Front", bm, col)
+    apply_voxel_smooth_decimate(ob, voxel_size=0.0095, smooth_iters=2, decimate_ratio=0.40)
+    keep_largest_islands(ob, min_ratio=0.10)
+    cleanup_bmesh_object(ob)
+    set_origin_world(ob, coch_center)
     return ob
 
 
@@ -1324,8 +1460,8 @@ def _import_right_temporal_bone(col: bpy.types.Collection) -> bpy.types.Object:
 def build_temporal_housing(col: bpy.types.Collection, cutters: dict[str, bpy.types.Object],
                            x_lat: float, x_med: float, ed_center: Vector, oss_cen: Vector,
                            c_lo: Vector, c_hi: Vector, v_lo: Vector, v_hi: Vector,
-                           y_cut_bone: float) -> tuple[bpy.types.Object, bpy.types.Object]:
-    """Fit real BodyParts3D FJ6478 right temporal bone, reinforce petrous coverage, split Back/Front cleanly."""
+                           y_cut_bone: float) -> bpy.types.Object:
+    """Fit real BodyParts3D FJ6478 right temporal bone, reinforce petrous coverage, keep cutaway Back only."""
     master_bone = _import_right_temporal_bone(col)
 
     # Align BodyParts3D FJ6478 mm coordinates (X: -73.99..-12.70, Y_meatus: -84, Z_meatus: 1504)
@@ -1434,111 +1570,60 @@ def build_temporal_housing(col: bpy.types.Collection, cutters: dict[str, bpy.typ
     cleanup_bmesh_object(master_bone)
     keep_largest_islands(master_bone, min_ratio=0.10)
 
-    # Anteriorly clamped pocket cutters for Temporal_Bone_Front so interior cavities clear Cochlea_Shell_Front
-    # & Eardrum cleanly with >= 0.10 BU solid unbroken anterior cortical wall!
-    front_cutters: list[bpy.types.Object] = []
-    y_clamp_coch = c_lo.y - 0.015
-    y_clamp_tymp = ed_center.y - 0.22
-    for cname, y_clamp in (("tymp", y_clamp_tymp), ("lab", y_clamp_coch), ("tunnels", y_clamp_coch)):
-        src_ob = cutters[cname]
-        bm_cp = bmesh.new()
-        bm_cp.from_mesh(src_ob.data)
-        for v in bm_cp.verts:
-            if v.co.y < y_clamp:
-                v.co.y = y_clamp
-        front_cutters.append(new_mesh_object(f"_CutFront_{cname}", bm_cp, col))
+    back = master_bone
+    back.name = "Temporal_Bone_Back"
+    back.data.name = "Temporal_Bone_Back"
 
-    y_split_front = y_cut_bone - 0.008
+    bm_clip = bmesh.new()
+    bmesh.ops.create_cube(bm_clip, size=1.0)
+    y_lo = -3.5
+    y_hi = y_cut_bone
+    for v in bm_clip.verts:
+        v.co = Vector((
+            v.co.x * 5.0 + 0.4,
+            y_lo + (v.co.y + 0.5) * (y_hi - y_lo),
+            v.co.z * 5.0,
+        ))
+    clip_ob = new_mesh_object("_Clip_Temporal_Bone_Back", bm_clip, col)
+    boolean_op(back, clip_ob, operation="DIFFERENCE", solver="FLOAT")
+    bpy.data.objects.remove(clip_ob, do_unlink=True)
 
-    def make_half(name: str, is_front: bool) -> bpy.types.Object:
-        me_copy = master_bone.data.copy()
-        me_copy.name = name
-        ob = bpy.data.objects.new(name, me_copy)
-        col.objects.link(ob)
+    for c in cutters.values():
+        boolean_op(back, c, operation="DIFFERENCE", solver="FLOAT")
 
-        bm_clip = bmesh.new()
-        bmesh.ops.create_cube(bm_clip, size=1.0)
-        y_lo = -3.5 if not is_front else y_split_front
-        y_hi = y_cut_bone if not is_front else 3.5
-        for v in bm_clip.verts:
-            v.co = Vector((
-                v.co.x * 5.0 + 0.4,
-                y_lo + (v.co.y + 0.5) * (y_hi - y_lo),
-                v.co.z * 5.0,
-            ))
-        clip_ob = new_mesh_object(f"_Clip_{name}", bm_clip, col)
-        boolean_op(ob, clip_ob, operation="DIFFERENCE", solver="FLOAT")
-        bpy.data.objects.remove(clip_ob, do_unlink=True)
+    apply_voxel_smooth_decimate(back, voxel_size=0.019, smooth_iters=1, decimate_ratio=0.26)
+    keep_largest_islands(back, min_ratio=0.10)
 
-        if not is_front:
-            for c in cutters.values():
-                boolean_op(ob, c, operation="DIFFERENCE", solver="FLOAT")
-        else:
-            # Organic cylindrical bony tympanic cuff around Auditory_Canal_Front starting safely
-            # medial of Pinna concha bowl (x >= x_lat - 0.02) so concha opening stays 100% clear!
-            bm_col = bmesh.new()
-            c_pts = [
-                Vector((x_lat - 0.02, ed_center.y + 0.01, ed_center.z - 0.01)),
-                Vector((x_start + 0.08, ed_center.y + 0.01, ed_center.z)),
-                Vector((x_start + 0.24, ed_center.y + 0.01, ed_center.z)),
-            ]
-            add_swept_tube_to_bm(
-                bm_col, c_pts, [0.214, 0.230, 0.246], sides=28,
-                cap_start=True, cap_end=True, elliptical_aspect=1.24
-            )
-            # Clip strictly anterior of Soft_Tissue_Cutaway (y <= y_cut_bone - 0.038)
-            for cv in bm_col.verts:
-                if cv.co.y > y_cut_bone - 0.038:
-                    cv.co.y = y_cut_bone - 0.038
-            collar_ob = new_mesh_object("_Lat_Tympanic_Collar", bm_col, col)
-            boolean_op(ob, collar_ob, operation="UNION", solver="FLOAT")
-            bpy.data.objects.remove(collar_ob, do_unlink=True)
-
-            boolean_op(ob, cutters["canal"], operation="DIFFERENCE", solver="FLOAT")
-            for fc in front_cutters:
-                boolean_op(ob, fc, operation="DIFFERENCE", solver="FLOAT")
-
-        apply_voxel_smooth_decimate(ob, voxel_size=0.019, smooth_iters=1, decimate_ratio=0.22 if is_front else 0.26)
-        keep_largest_islands(ob, min_ratio=0.10)
-
-        # Preserve crisp cortical exterior + flat cut plane trabecular marrow mask
-        bm_m = bmesh.new()
-        try:
-            bm_m.from_mesh(ob.data)
-            bm_m.verts.ensure_lookup_table()
-            rim_pts = []
+    bm_m = bmesh.new()
+    try:
+        bm_m.from_mesh(back.data)
+        bm_m.verts.ensure_lookup_table()
+        rim_pts = []
+        for v in bm_m.verts:
+            on_cut = v.co.y < y_cut_bone + 0.025
+            if not on_cut:
+                rim_pts.append(v.co.copy())
+        if rim_pts:
+            kd = KDTree(len(rim_pts))
+            for idx, pt in enumerate(rim_pts):
+                kd.insert(pt, idx)
+            kd.balance()
+            vals = []
             for v in bm_m.verts:
-                on_cut = (v.co.y < y_cut_bone + 0.025) if not is_front else (v.co.y > y_split_front - 0.025)
+                on_cut = v.co.y < y_cut_bone + 0.025
                 if not on_cut:
-                    rim_pts.append(v.co.copy())
-            if rim_pts:
-                kd = KDTree(len(rim_pts))
-                for idx, pt in enumerate(rim_pts):
-                    kd.insert(pt, idx)
-                kd.balance()
-                vals = []
-                for v in bm_m.verts:
-                    on_cut = (v.co.y < y_cut_bone + 0.025) if not is_front else (v.co.y > y_split_front - 0.025)
-                    if not on_cut:
-                        vals.append(1.0)
-                    else:
-                        _, _, dist = kd.find(v.co)
-                        t = max(0.0, min(1.0, (dist - 0.044) / 0.048))
-                        vals.append(1.0 - (t * t * (3.0 - 2.0 * t)))
-            else:
-                vals = [1.0] * len(bm_m.verts)
-        finally:
-            bm_m.free()
-        set_float_attribute(ob, "cortical_mask", vals)
-        return ob
+                    vals.append(1.0)
+                else:
+                    _, _, dist = kd.find(v.co)
+                    t = max(0.0, min(1.0, (dist - 0.044) / 0.048))
+                    vals.append(1.0 - (t * t * (3.0 - 2.0 * t)))
+        else:
+            vals = [1.0] * len(bm_m.verts)
+    finally:
+        bm_m.free()
+    set_float_attribute(back, "cortical_mask", vals)
 
-    back = make_half("Temporal_Bone_Back", is_front=False)
-    front = make_half("Temporal_Bone_Front", is_front=True)
-
-    for fc in front_cutters:
-        bpy.data.objects.remove(fc, do_unlink=True)
-    bpy.data.objects.remove(master_bone, do_unlink=True)
-    return back, front
+    return back
 
 
 def build_soft_tissue_cutaway(col: bpy.types.Collection, canal_cutter: bpy.types.Object,
@@ -2714,12 +2799,8 @@ def build_pro() -> None:
     )
     bpy.data.objects.remove(canals_raw, do_unlink=True)
 
-    cochlea_front = raw_objs["cochlea"]
-    cochlea_front.name = "Cochlea_Shell_Front"
-    cochlea_front.data.name = "Cochlea_Shell_Front"
-    cleanup_bmesh_object(cochlea_front, merge_dist=0.002)
-    c_lo, c_hi, c_cen = world_bbox(cochlea_front)
-    set_origin_world(cochlea_front, c_cen)
+    c_lo, c_hi, c_cen = world_bbox(raw_objs["cochlea"])
+    bpy.data.objects.remove(raw_objs["cochlea"], do_unlink=True)
 
     # Vestibulocochlear Nerve: clip medial petrous face, voxel-seal, then split into Cochlear & Vestibular branches
     nerve_raw = raw_objs["vestibulocochlear-nerve"]
@@ -2778,8 +2859,10 @@ def build_pro() -> None:
 
     eust_start = Vector((ed_center.x + 0.12, y_cut_bone - 0.04, ed_center.z - 0.24))
     eustachian = build_eustachian_tube(col, eust_start, y_cut_bone)
+    eustachian_front = build_eustachian_tube_full(col, eust_start)
 
     cochlea_back = build_cochlea_cutaway_back(col, c_cen)
+    cochlea_front = build_cochlea_full_shell(col, c_cen)
     basilar = build_basilar_membrane(col, c_cen)
     hair_cells = build_hair_cells_organ(col, c_cen)
 
@@ -2790,7 +2873,7 @@ def build_pro() -> None:
         col, canal_start, ed_center, oss_cen, c_lo, c_hi, v_lo, v_hi, n_cen, eust_start, y_cut_bone
     )
 
-    temporal_back, temporal_front = build_temporal_housing(
+    temporal_back = build_temporal_housing(
         col, cutters, x_lat, x_med, ed_center, oss_cen, c_lo, c_hi, v_lo, v_hi, y_cut_bone
     )
     soft_tissue = build_soft_tissue_cutaway(
@@ -2810,9 +2893,9 @@ def build_pro() -> None:
         bpy.data.objects.remove(c, do_unlink=True)
 
     all_parts = [
-        pinna, temporal_back, temporal_front, soft_tissue, subcut_fat, inf_muscle, tymp_lining,
+        pinna, temporal_back, soft_tissue, subcut_fat, inf_muscle, tymp_lining,
         canal_back, canal_front, eardrum, malleus, incus, stapes, oval_win, round_win,
-        eustachian, vestibule, ant_canal, post_canal, lat_canal,
+        eustachian, eustachian_front, vestibule, ant_canal, post_canal, lat_canal,
         cochlea_back, cochlea_front, basilar, hair_cells, aud_nerve, vest_nerve,
     ]
 
@@ -2826,12 +2909,12 @@ def build_pro() -> None:
     mats = _make_pro_materials()
     mat_groups: dict[str, tuple[list[bpy.types.Object], int]] = {
         "Mat_Skin_Pinna": ([pinna], 2048),
-        "Mat_Temporal_Bone": ([temporal_back, temporal_front], 2048),
+        "Mat_Temporal_Bone": ([temporal_back], 2048),
         "Mat_Soft_Tissue_Skin": ([soft_tissue], 2048),
         "Mat_Subcutaneous_Fat": ([subcut_fat], 1024),
         "Mat_Striated_Muscle": ([inf_muscle], 1024),
         "Mat_Tympanic_Mucosa": ([tymp_lining], 1024),
-        "Mat_Canal_Mucosa": ([canal_back, canal_front, eustachian], 1024),
+        "Mat_Canal_Mucosa": ([canal_back, canal_front, eustachian, eustachian_front], 1024),
         "Mat_Tympanic_Membrane": ([eardrum, oval_win, round_win], 1024),
         "Mat_Ossicles_Bone": ([malleus, incus, stapes], 1024),
         "Mat_Labyrinth_Bone": ([vestibule, ant_canal, post_canal, lat_canal, cochlea_back, cochlea_front], 2048),

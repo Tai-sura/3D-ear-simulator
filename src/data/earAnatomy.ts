@@ -15,6 +15,7 @@ export type EarPartId =
   | 'Oval_Window'
   | 'Round_Window'
   | 'Eustachian_Tube'
+  | 'Eustachian_Tube_Front'
   | 'Vestibule'
   | 'Anterior_Semicircular_Canal'
   | 'Posterior_Semicircular_Canal'
@@ -26,7 +27,6 @@ export type EarPartId =
   | 'Auditory_Nerve'
   | 'Vestibular_Nerve'
   | 'Temporal_Bone_Back'
-  | 'Temporal_Bone_Front'
   | 'Soft_Tissue_Cutaway'
   | 'Subcutaneous_Fat'
   | 'Inferior_Muscle'
@@ -132,21 +132,24 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     focusPos: [-0.15, 0.16, 2.05],
     focusTarget: [-0.08, -0.06, -0.26],
     showLabelByDefault: true,
+    isCutawayOnly: true,
   },
   Auditory_Canal_Front: {
     id: 'Auditory_Canal_Front',
     region: 'housing',
-    dseTag: 'Bio',
-    name: { zh: '聽道前壁（蓋層）', en: 'Auditory Canal (Anterior Wall)' },
-    subtitle: { zh: '剖視前蓋組件', en: 'Removable Cutaway Wall' },
+    dseTag: 'Both',
+    name: { zh: '聽道（完整 360° 管狀外觀）', en: 'Auditory Canal (Full 360° Tube)' },
+    shortLabel: { zh: '聽道', en: 'Auditory Canal' },
+    subtitle: { zh: '外耳道完整管腔 · 外觀與 X-Ray 模式顯示', en: 'Intact 360° External Acoustic Meatus' },
     description: {
-      zh: '聽道（外耳道）的前側管壁，於「外觀模式」與「X-Ray 透視」顯示完整管腔，於「剖視模式」隱藏以便觀察聲波傳導至鼓膜。',
-      en: 'Anterior epithelial wall of the auditory canal; hidden in cutaway mode to reveal sound wave propagation to the eardrum.',
+      zh: '長約 2.5 cm 的完整管狀外耳道，將空氣聲波無縫引導至鼓膜；於「外觀模式」顯示完整實心管道，「X-Ray」呈半透明透視，於「剖視模式」則以剖開腔壁展示聲波進入。',
+      en: 'Intact 360° S-curved external auditory canal directing sound waves to the eardrum; solid closed tube in Exterior mode, translucent in X-Ray, hidden in Cutaway.',
     },
     explodeStage: 0,
     explodeOffset: [-0.55, 0.0, 1.15],
     focusPos: [-0.15, 0.20, 2.15],
     focusTarget: [-0.08, -0.06, -0.04],
+    showLabelByDefault: true,
     isFrontCap: true,
     isTranslucentShellInXray: true,
   },
@@ -267,6 +270,26 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     focusPos: [0.85, -0.70, 2.25],
     focusTarget: [0.78, -0.83, -0.24],
     showLabelByDefault: true,
+    isCutawayOnly: true,
+  },
+  Eustachian_Tube_Front: {
+    id: 'Eustachian_Tube_Front',
+    region: 'housing',
+    dseTag: 'Bio',
+    name: { zh: '耳咽管（完整 360° 管狀外觀）', en: 'Eustachian Tube (Full 360°)' },
+    shortLabel: { zh: '耳咽管', en: 'Eustachian Tube' },
+    subtitle: { zh: '平衡中耳與大氣氣壓 · 外觀完整管道', en: 'Intact 360° Pressure-Equalizing Tube' },
+    description: {
+      zh: '連接中耳鼓室與鼻咽的完整閉合管腔，負責平衡中耳與大氣氣壓；於「外觀模式」顯示為完整實心管道，於「剖視模式」則呈剖開狀態以便觀察內部通道。',
+      en: 'Intact 360° closed Eustachian tube linking the tympanic cavity to the nasopharynx in Exterior mode and translucent in X-Ray.',
+    },
+    explodeStage: 1,
+    explodeOffset: [0.30, -0.58, -0.08],
+    focusPos: [0.85, -0.70, 2.25],
+    focusTarget: [0.78, -0.83, -0.24],
+    showLabelByDefault: true,
+    isFrontCap: true,
+    isTranslucentShellInXray: true,
   },
   Vestibule: {
     id: 'Vestibule',
@@ -344,22 +367,25 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     explodeOffset: [0.76, -0.14, -0.15],
     focusPos: [0.80, 0.16, 1.48],
     focusTarget: [0.82, 0.11, 0.14],
+    isCutawayOnly: true,
     isTranslucentShellInXray: true,
   },
   Cochlea_Shell_Front: {
     id: 'Cochlea_Shell_Front',
     region: 'housing',
-    dseTag: 'Bio',
-    name: { zh: '耳蝸前壁骨殼（蓋層）', en: 'Cochlea Shell (Anterior Cap)' },
-    subtitle: { zh: '剖視前蓋組件', en: 'Removable Cutaway Cap' },
+    dseTag: 'Both',
+    name: { zh: '耳蝸（完整蝸牛螺旋外殼）', en: 'Cochlea (Full 360° Spiral Shell)' },
+    shortLabel: { zh: '耳蝸', en: 'Cochlea' },
+    subtitle: { zh: '2.45 圈骨迷路外殼 · 外觀與 X-Ray 透視', en: 'Intact 360° Bony Cochlear Labyrinth' },
     description: {
-      zh: '耳蝸骨迷路的前側骨壁，於「剖視模式」自動隱藏以展示內部中管的基底膜與感覺毛細胞。',
-      en: 'Anterior bony wall of the cochlea, hidden in cutaway mode to expose the basilar membrane and sensory hair cells inside the central canal.',
+      zh: '完整閉合的 2.45 圈耳蝸骨迷路螺旋外殼，與前庭無縫相連；於「外觀模式」顯示完整實心螺旋外觀，於「X-Ray 模式」呈半透明玻璃殼以透視基底膜與毛細胞。',
+      en: 'Complete 360° spiral bony cochlea smoothly joining the vestibule in Exterior mode, translucent glass shell in X-Ray mode to reveal the basilar membrane and sensory hair cells.',
     },
-    explodeStage: 0,
-    explodeOffset: [0.76, -0.14, 1.15],
+    explodeStage: 2,
+    explodeOffset: [0.76, -0.14, 0.55],
     focusPos: [0.72, 0.18, 1.65],
     focusTarget: [0.69, 0.10, 0.17],
+    showLabelByDefault: true,
     isFrontCap: true,
     isTranslucentShellInXray: true,
   },
@@ -442,24 +468,7 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     explodeOffset: [0.0, 0.0, -1.05],
     focusPos: [-0.82, 0.28, 6.25],
     focusTarget: [0.35, -0.06, -0.12],
-    isTranslucentShellInXray: true,
-    isHousingTissue: true,
-  },
-  Temporal_Bone_Front: {
-    id: 'Temporal_Bone_Front',
-    region: 'housing',
-    dseTag: 'Bio',
-    name: { zh: '顳骨前蓋（鱗部・乳突・顴弓根）', en: 'Temporal Bone (Anterior Squamous & Petrous)' },
-    subtitle: { zh: '真實解剖可拆顳骨外殼', en: 'Anatomical Temporal Bone Cap' },
-    description: {
-      zh: '採自 BodyParts3D 右側顳骨解剖網格（涵蓋鱗部、顴弓根及岩部前壁），於「外觀模式」完整包裹中耳與內耳迷路，於「X-Ray」半透明透視，於「剖視模式」隱藏。',
-      en: 'Anatomical BodyParts3D right temporal bone (squamous plate, zygomatic root & petrous wall); solid exterior shell in Exterior mode, translucent in X-Ray, hidden in Cutaway.',
-    },
-    explodeStage: 0,
-    explodeOffset: [0.0, 0.0, 1.55],
-    focusPos: [-0.82, 0.28, 6.25],
-    focusTarget: [0.35, -0.06, -0.12],
-    isFrontCap: true,
+    isCutawayOnly: true,
     isTranslucentShellInXray: true,
     isHousingTissue: true,
   },
@@ -561,6 +570,6 @@ export const PART_ORDER: EarPartId[] = [
   'Inferior_Muscle',
   'Tympanic_Cavity_Lining',
   'Auditory_Canal_Front',
+  'Eustachian_Tube_Front',
   'Cochlea_Shell_Front',
-  'Temporal_Bone_Front',
 ];

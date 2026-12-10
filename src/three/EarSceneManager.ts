@@ -745,7 +745,7 @@ export class EarSceneManager {
       mat.clearcoat = 0.68;
       mat.clearcoatRoughness = 0.16;
       mat.envMapIntensity = 0.52;
-    } else if (id === 'Temporal_Bone_Back' || id === 'Temporal_Bone_Front') {
+    } else if (id === 'Temporal_Bone_Back') {
       mat.normalScale.set(1.45, 1.45);
       mat.envMapIntensity = 0.78;
     } else if (id === 'Malleus' || id === 'Incus' || id === 'Stapes') {
@@ -775,7 +775,12 @@ export class EarSceneManager {
         mat.iridescenceThicknessRange = [120, 380];
         this.injectEardrumFlexShader(mat);
       }
-    } else if (id === 'Auditory_Canal' || id === 'Auditory_Canal_Front' || id === 'Eustachian_Tube') {
+    } else if (
+      id === 'Auditory_Canal' ||
+      id === 'Auditory_Canal_Front' ||
+      id === 'Eustachian_Tube' ||
+      id === 'Eustachian_Tube_Front'
+    ) {
       mat.clearcoat = 0.64;
       mat.clearcoatRoughness = 0.18;
     } else if (id === 'Basilar_Membrane') {
@@ -1290,6 +1295,14 @@ export class EarSceneManager {
 
   private hiddenParts = new Set<EarPartId>();
   private isolatedPart: EarPartId | null = null;
+  private static readonly CUTAWAY_PAIR_MAP: Partial<Record<EarPartId, EarPartId>> = {
+    Auditory_Canal: 'Auditory_Canal_Front',
+    Auditory_Canal_Front: 'Auditory_Canal',
+    Eustachian_Tube: 'Eustachian_Tube_Front',
+    Eustachian_Tube_Front: 'Eustachian_Tube',
+    Cochlea_Shell_Back: 'Cochlea_Shell_Front',
+    Cochlea_Shell_Front: 'Cochlea_Shell_Back',
+  };
 
   public setViewMode(mode: ViewMode): void {
     this.viewMode = mode;
@@ -1322,7 +1335,8 @@ export class EarSceneManager {
         continue;
       }
 
-      if (this.hiddenParts.has(id)) {
+      const pairedId = EarSceneManager.CUTAWAY_PAIR_MAP[id];
+      if (this.hiddenParts.has(id) || (pairedId !== undefined && this.hiddenParts.has(pairedId))) {
         part.mesh.visible = false;
         continue;
       }
@@ -1340,7 +1354,7 @@ export class EarSceneManager {
           part.mesh.material = part.origMaterial;
         }
       } else if (this.viewMode === 'exterior') {
-        part.mesh.visible = !meta.isCutawayOnly;
+        part.mesh.visible = !meta.isCutawayOnly && id !== 'Basilar_Membrane' && id !== 'Hair_Cells_Organ';
         part.mesh.material = part.origMaterial;
       } else {
         part.mesh.visible = !meta.isCutawayOnly;
@@ -1601,7 +1615,7 @@ export class EarSceneManager {
       } else if (pulseStage) {
         let matched = false;
         let pulseColor = 0x38bdf8;
-        if (pulseStage === 'acoustic' && (id === 'Pinna' || id === 'Auditory_Canal')) {
+        if (pulseStage === 'acoustic' && (id === 'Pinna' || id === 'Auditory_Canal' || id === 'Auditory_Canal_Front')) {
           matched = true;
           pulseColor = 0x38bdf8;
         } else if (
