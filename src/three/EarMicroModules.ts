@@ -215,8 +215,8 @@ function fitArchSplineFromMesh(mesh: THREE.Mesh): {
   const e2 = powerIter(b00, b01, b02, b11, b12, b22, seed2);
   e2.addScaledVector(e1, -e2.dot(e1)).normalize();
 
-  // Bin vertices around centroid into 28 angular sectors to find the true bony arch centerline
-  const nBins = 28;
+  // Bin vertices around centroid into 24 angular sectors to find the true bony arch centerline
+  const nBins = 24;
   const binSums = Array.from({ length: nBins }, () => new THREE.Vector3());
   const binCounts = new Int32Array(nBins);
   for (const p of pts) {
@@ -231,31 +231,36 @@ function fitArchSplineFromMesh(mesh: THREE.Mesh): {
     binCounts[b] += 1;
   }
 
-  // Build ordered consecutive centroid points (skip empty/thin bins and connect longest gap-free arc)
-  const validFlags = Array.from({ length: nBins }, (_, b) => binCounts[b] >= 3);
-  let bestStart = 0;
-  let bestLen = 0;
+  // Locate the longest contiguous empty gap (the vestibule opening) so a single sparse sector never splits the arch
+  let maxGapStart = 0;
+  let maxGapLen = 0;
   for (let start = 0; start < nBins; start++) {
-    if (!validFlags[start]) continue;
+    if (binCounts[start] > 0) continue;
     let len = 0;
-    while (len < nBins && validFlags[(start + len) % nBins]) {
+    while (len < nBins && binCounts[(start + len) % nBins] === 0) {
       len++;
     }
-    if (len > bestLen) {
-      bestLen = len;
-      bestStart = start;
+    if (len > maxGapLen) {
+      maxGapLen = len;
+      maxGapStart = start;
     }
   }
 
   const orderedPts: THREE.Vector3[] = [];
-  if (bestLen >= 5) {
-    for (let k = 0; k < bestLen; k++) {
-      const b = (bestStart + k) % nBins;
-      orderedPts.push(binSums[b].clone().divideScalar(binCounts[b]));
+  const isClosed = maxGapLen < 2;
+  if (!isClosed) {
+    const startBin = (maxGapStart + maxGapLen) % nBins;
+    for (let k = 0; k < nBins - maxGapLen; k++) {
+      const b = (startBin + k) % nBins;
+      if (binCounts[b] > 0) {
+        orderedPts.push(binSums[b].clone().divideScalar(binCounts[b]));
+      }
     }
   } else {
     for (let b = 0; b < nBins; b++) {
-      if (binCounts[b] > 0) orderedPts.push(binSums[b].clone().divideScalar(binCounts[b]));
+      if (binCounts[b] > 0) {
+        orderedPts.push(binSums[b].clone().divideScalar(binCounts[b]));
+      }
     }
   }
 
@@ -265,7 +270,6 @@ function fitArchSplineFromMesh(mesh: THREE.Mesh): {
     return orderedPts[idx - 1].clone().add(p).add(p).add(orderedPts[idx + 1]).multiplyScalar(0.25);
   });
 
-  const isClosed = bestLen >= nBins - 1;
   const curve = new THREE.CatmullRomCurve3(smoothed, isClosed);
   const archMidWorld = curve.getPoint(0.5);
   return { curve, archMidWorld };

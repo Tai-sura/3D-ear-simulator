@@ -1783,16 +1783,18 @@ def build_inferior_muscle(col: bpy.types.Collection,
 
 def build_tympanic_cavity_lining(col: bpy.types.Collection, ed_center: Vector,
                                  m_hi: Vector, i_hi: Vector, oss_cen: Vector,
-                                 y_cut_bone: float) -> bpy.types.Object:
-    """Deep dark-maroon wet mucosal pocket lining behind the ossicles + delicate suspensory ligaments."""
+                                 y_cut_bone: float,
+                                 labyrinth_avoid: list[bpy.types.Object],
+                                 middle_avoid: list[bpy.types.Object]) -> bpy.types.Object:
+    """Deep dark-maroon wet mucosal pocket lining behind the ossicles, cleanly cleared from vestibule & canals."""
     bm = bmesh.new()
-    # Curved concave crescent backdrop seated neatly inside _Cut_Tymp back wall
+    # Tightened concave crescent backdrop seated inside lateral tympanic recess without entering _Cut_Lab
     u_steps, v_steps = 22, 18
-    rx, rz = 0.30, 0.35
-    cx, cz = ed_center.x + 0.15, ed_center.z + 0.09
-    y_rim = y_cut_bone + 0.018
-    y_deep = y_cut_bone + 0.28
-    thick = 0.028
+    rx, rz = 0.25, 0.31
+    cx, cz = ed_center.x + 0.11, ed_center.z + 0.03
+    y_rim = y_cut_bone + 0.025
+    y_deep = y_cut_bone + 0.31
+    thick = 0.026
 
     f_grid, b_grid = [], []
     for iv in range(v_steps):
@@ -1824,7 +1826,47 @@ def build_tympanic_cavity_lining(col: bpy.types.Collection, ed_center: Vector,
         bm.faces.new((f_grid[iv][-1], b_grid[iv][-1], b_grid[iv + 1][-1], f_grid[iv + 1][-1]))
 
     ob = new_mesh_object("Tympanic_Cavity_Lining", bm, col)
-    apply_subsurf(ob, levels=1)
+
+    def _make_inflated_clearance(name: str, objs: list[bpy.types.Object], margin: float,
+                                 voxel_size: float = 0.016) -> bpy.types.Object:
+        bm_c = bmesh.new()
+        for src in objs:
+            if src is None or src.type != "MESH":
+                continue
+            bm_part = bmesh.new()
+            bm_part.from_mesh(src.data)
+            bm_part.transform(src.matrix_world)
+            bmesh.ops.recalc_face_normals(bm_part, faces=bm_part.faces[:])
+            bm_part.normal_update()
+            for v in bm_part.verts:
+                v.co += v.normal * margin
+            tmp_mesh = bpy.data.meshes.new("_tmp_clr_m")
+            bm_part.to_mesh(tmp_mesh)
+            bm_part.free()
+            bm_c.from_mesh(tmp_mesh)
+            bpy.data.meshes.remove(tmp_mesh)
+        clr_ob = new_mesh_object(name, bm_c, col)
+        _select_only([clr_ob], active=clr_ob)
+        m_vox = clr_ob.modifiers.new("ClearVox", "REMESH")
+        m_vox.mode = "VOXEL"
+        m_vox.voxel_size = voxel_size
+        m_sm = clr_ob.modifiers.new("ClearSm", "SMOOTH")
+        m_sm.factor = 0.5
+        m_sm.iterations = 2
+        bpy.ops.object.modifier_apply(modifier=m_vox.name)
+        bpy.ops.object.modifier_apply(modifier=m_sm.name)
+        cleanup_bmesh_object(clr_ob)
+        return clr_ob
+
+    lab_clr = _make_inflated_clearance("_Tmp_Lab_Clearance", labyrinth_avoid, margin=0.030, voxel_size=0.016)
+    mid_clr = _make_inflated_clearance("_Tmp_Mid_Clearance", middle_avoid, margin=0.014, voxel_size=0.016)
+    boolean_op(ob, lab_clr, operation="DIFFERENCE", solver="FLOAT")
+    boolean_op(ob, mid_clr, operation="DIFFERENCE", solver="FLOAT")
+    bpy.data.objects.remove(lab_clr, do_unlink=True)
+    bpy.data.objects.remove(mid_clr, do_unlink=True)
+
+    apply_voxel_smooth_decimate(ob, voxel_size=0.013, smooth_iters=2, decimate_ratio=0.42)
+    keep_largest_islands(ob, min_ratio=0.20)
     return ob
 
 
@@ -2900,7 +2942,9 @@ def build_pro() -> None:
         col, x_lat, x_med, v_cen.x, v_hi.z, eust_start, y_cut_bone
     )
     tymp_lining = build_tympanic_cavity_lining(
-        col, ed_center, m_hi, i_hi, oss_cen, y_cut_bone
+        col, ed_center, m_hi, i_hi, oss_cen, y_cut_bone,
+        labyrinth_avoid=[vestibule, lat_canal, ant_canal, post_canal, stapes, oval_win, round_win],
+        middle_avoid=[incus, eardrum, canal_back],
     )
 
     for c in cutters.values():

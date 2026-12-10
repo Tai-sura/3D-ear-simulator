@@ -396,6 +396,28 @@ async function run() {
     shots.eustachian_air = await probeMetrics(page, false);
     await page.screenshot({ path: path.join(OUT_DIR, 'web_eustachian_air.png') });
 
+    // F: Posterior Vestibule + Lateral Semicircular Canal (Yaw) Zero-Overlap Check
+    await page.evaluate(() => {
+      window.__app.setPathology('normal');
+      window.__app.setSpotlightParts(null);
+      window.__app.setLabelsVisible(true);
+      window.__app.setBalanceAxis('yaw');
+      window.__app.flyAlongSpline(
+        [
+          [0.50, 0.44, -1.62],
+          [0.52, 0.45, -1.65],
+        ],
+        [
+          [0.46, 0.22, -0.35],
+          [0.48, 0.22, -0.35],
+        ],
+        0.55
+      );
+    });
+    await new Promise((r) => setTimeout(r, 850));
+    shots.balance_yaw_posterior = await probeMetrics(page, false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'web_balance_yaw_posterior.png') });
+
     // 14. Phase 2 Phone Split-Pane (390x844, ?tab=pressure)
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
     await page.goto(`http://127.0.0.1:${port}/?tab=pressure&view=ossiclesMacro`, { waitUntil: 'domcontentloaded', timeout: 30000 });
