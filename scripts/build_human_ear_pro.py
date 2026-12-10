@@ -868,107 +868,207 @@ def build_eustachian_tube_full(col: bpy.types.Collection, start_pt: Vector) -> b
 # ---------------------------------------------------------------------------
 
 def _cochlea_spine(u: float, coch_center: Vector) -> tuple[Vector, Vector, Vector, Vector, float, float]:
-    """2.45-turn spiral fitted cleanly inside the 1.18x-scaled Z-Anatomy cochlea."""
-    turns = 2.45
-    theta = u * turns * 2.0 * math.pi + 0.35
-    mod_origin = coch_center + Vector((0.02, 0.08, -0.02)) * INNER_SCALE
+    """2.65-turn compact conical human cochlea spiral (real H/D ~0.57 proportions)."""
+    turns = 2.65
+    theta = u * turns * 2.0 * math.pi + 0.30
+    mod_origin = coch_center + Vector((0.02, 0.06, -0.02)) * INNER_SCALE
     axis = Vector((0.68, -0.66, 0.28)).normalized()
     ref_up = Vector((0.0, 0.0, 1.0))
     e1 = ref_up.cross(axis).normalized()
     e2 = axis.cross(e1).normalized()
 
-    major_r = 0.145 * INNER_SCALE * ((1.0 - 0.65 * u) ** 0.88)
-    tube_r = 0.046 * INNER_SCALE * (1.0 - 0.44 * u)
-    axial_h = 0.34 * INNER_SCALE * (u ** 0.94)
+    major_r = 0.162 * INNER_SCALE * ((1.0 - 0.72 * u) ** 0.85)
+    tube_r = 0.056 * INNER_SCALE * (1.0 - 0.42 * u)
+    axial_h = 0.260 * INNER_SCALE * (u ** 0.96)
 
     radial = (e1 * math.cos(theta) + e2 * math.sin(theta)).normalized()
     pt = mod_origin + axis * axial_h + radial * major_r
 
     du = 1e-4
     u2 = min(1.0, u + du) if u < 1.0 - du else u - du
-    th2 = u2 * turns * 2.0 * math.pi + 0.35
-    r2 = 0.145 * INNER_SCALE * ((1.0 - 0.65 * u2) ** 0.88)
-    h2 = 0.34 * INNER_SCALE * (u2 ** 0.94)
+    th2 = u2 * turns * 2.0 * math.pi + 0.30
+    r2 = 0.162 * INNER_SCALE * ((1.0 - 0.72 * u2) ** 0.85)
+    h2 = 0.260 * INNER_SCALE * (u2 ** 0.96)
     pt2 = mod_origin + axis * h2 + (e1 * math.cos(th2) + e2 * math.sin(th2)).normalized() * r2
     tangent = (pt2 - pt).normalized() if u < 1.0 - du else (pt - pt2).normalized()
 
     return pt, tangent, radial, axis, major_r, tube_r
 
 
+def _cochlea_bm_radial_bounds(u: float) -> tuple[float, float]:
+    """Fraction of tube_r for (inner_edge, outer_edge) giving ~4.3x widening from base to apex."""
+    inner_k = 0.66 - 1.12 * u   # +0.66*tr (narrow high-freq base) -> -0.46*tr (wide low-freq apex)
+    outer_k = 0.84 + 0.02 * u   # stays strictly inside outer bony wall (+0.86*tr < 1.0*tr)
+    return inner_k, outer_k
+
+
 def build_cochlea_cutaway_back(col: bpy.types.Collection, coch_center: Vector) -> bpy.types.Object:
-    bm = bmesh.new()
-    nu, na, wall = 140, 18, 0.015
-    in_rings, out_rings = [], []
-
-    for iu in range(nu):
-        u = iu / (nu - 1)
-        pt, tangent, radial, _, _, tr = _cochlea_spine(u, coch_center)
-        cam_fwd = Vector((0.0, -1.0, 0.0))
-        cut_n = cam_fwd - tangent * cam_fwd.dot(tangent)
-        if cut_n.length < 0.12:
-            cut_n = radial - tangent * radial.dot(tangent)
-        cut_n.normalize()
-        binorm = tangent.cross(cut_n).normalized()
-
-        a0, a1 = math.pi * 0.54, math.pi * 1.46
-        in_r, out_r = [], []
-        for ia in range(na):
-            a = a0 + (a1 - a0) * (ia / (na - 1))
-            od = (cut_n * math.cos(a) + binorm * math.sin(a)).normalized()
-            in_r.append(bm.verts.new(pt + od * tr))
-            out_r.append(bm.verts.new(pt + od * (tr + wall)))
-        in_rings.append(in_r)
-        out_rings.append(out_r)
-
-    for iu in range(nu - 1):
-        for ia in range(na - 1):
-            bm.faces.new((in_rings[iu][ia], in_rings[iu + 1][ia],
-                          in_rings[iu + 1][ia + 1], in_rings[iu][ia + 1]))
-            bm.faces.new((out_rings[iu][ia], out_rings[iu][ia + 1],
-                          out_rings[iu + 1][ia + 1], out_rings[iu + 1][ia]))
-        bm.faces.new((in_rings[iu][0], out_rings[iu][0],
-                      out_rings[iu + 1][0], in_rings[iu + 1][0]))
-        bm.faces.new((in_rings[iu][-1], in_rings[iu + 1][-1],
-                      out_rings[iu + 1][-1], out_rings[iu][-1]))
-    for ia in range(na - 1):
-        bm.faces.new((in_rings[0][ia], in_rings[0][ia + 1],
-                      out_rings[0][ia + 1], out_rings[0][ia]))
-        bm.faces.new((in_rings[-1][ia], out_rings[-1][ia],
-                      out_rings[-1][ia + 1], in_rings[-1][ia + 1]))
-
-    # Central modiolus core
+    """True fused 2.65-turn conical cochlea cutaway with interscalar bony septa, porous modiolus & OSL."""
     ax = Vector((0.68, -0.66, 0.28)).normalized()
     e1 = Vector((0.0, 0.0, 1.0)).cross(ax).normalized()
     e2 = ax.cross(e1).normalized()
-    mod_origin = coch_center + Vector((0.02, 0.08, -0.02)) * INNER_SCALE
+    mod_origin = coch_center + Vector((0.02, 0.06, -0.02)) * INNER_SCALE
+
+    # 1. Fused outer bony shell + basal vestibule hook
+    bm_out = bmesh.new()
+    nu_out, na_out, wall_ext = 128, 24, 0.026
+    p0, t0, _, _, _, r0_base = _cochlea_spine(0.0, coch_center)
+    p1, t1, _, _, _, r1_base = _cochlea_spine(1.0, coch_center)
+    rings_out = []
+    for iu in range(nu_out):
+        u = iu / (nu_out - 1)
+        pt, tangent, radial, _, _, tr = _cochlea_spine(u, coch_center)
+        cut_n = radial - tangent * radial.dot(tangent)
+        if cut_n.length < 1e-4:
+            cut_n = Vector((0.0, -1.0, 0.0)) - tangent * (-tangent.y)
+        cut_n.normalize()
+        binorm = tangent.cross(cut_n).normalized()
+        r_out = tr + wall_ext
+        ring = []
+        for ia in range(na_out):
+            ang = 2.0 * math.pi * (ia / na_out)
+            od = (cut_n * math.cos(ang) + binorm * math.sin(ang)).normalized()
+            ring.append(bm_out.verts.new(pt + od * r_out))
+        rings_out.append(ring)
+
+    for iu in range(nu_out - 1):
+        for ia in range(na_out):
+            inext = (ia + 1) % na_out
+            bm_out.faces.new((rings_out[iu][ia], rings_out[iu][inext], rings_out[iu + 1][inext], rings_out[iu + 1][ia]))
+    cap0 = bm_out.verts.new(p0 - t0 * ((r0_base + wall_ext) * 0.45))
+    cap1 = bm_out.verts.new(p1 + t1 * ((r1_base + wall_ext) * 0.45))
+    for ia in range(na_out):
+        inext = (ia + 1) % na_out
+        bm_out.faces.new((cap0, rings_out[0][inext], rings_out[0][ia]))
+        bm_out.faces.new((cap1, rings_out[-1][ia], rings_out[-1][inext]))
+
+    add_swept_tube_to_bm(
+        bm_out,
+        [p0, p0.lerp(Vector((0.68, 0.02, 0.09)), 0.5), Vector((0.68, 0.02, 0.09))],
+        [r0_base + wall_ext, 0.074, 0.076],
+        sides=18,
+        cap_start=True,
+        cap_end=True,
+    )
+    outer_ob = new_mesh_object("_Tmp_Coch_Outer", bm_out, col)
+    apply_voxel_smooth_decimate(outer_ob, voxel_size=0.009, smooth_iters=2, decimate_ratio=0.72)
+
+    # 2. Continuous hollow cochlear lumen (rounded helicotrema at apex, open entry at basal hook)
+    bm_lum = bmesh.new()
+    nu_lum, na_lum = 136, 20
+    lum_pts, lum_rads = [], []
+    p_entry = p0 - t0 * 0.055
+    lum_pts.append(p_entry)
+    lum_rads.append(r0_base * 0.92)
+    for iu in range(nu_lum):
+        u = iu / (nu_lum - 1)
+        pt, _, _, _, _, tr = _cochlea_spine(u, coch_center)
+        lum_pts.append(pt)
+        lum_rads.append(tr * 0.96)
+    add_swept_tube_to_bm(bm_lum, lum_pts, lum_rads, sides=na_lum, cap_start=True, cap_end=True)
+    lum_ob = new_mesh_object("_Tmp_Coch_Lumen", bm_lum, col)
+    boolean_op(outer_ob, lum_ob, operation="DIFFERENCE", solver="FLOAT")
+    bpy.data.objects.remove(lum_ob, do_unlink=True)
+
+    # 3. Tilted mid-modiolar cutaway slice exposing stacked chambers & interscalar septa toward front camera
+    clip_n = Vector((-0.24, -0.95, 0.18)).normalized()
+    clip_origin = mod_origin + ax * (0.12 * INNER_SCALE) - clip_n * 0.018
+    c_e1 = Vector((1.0, 0.0, 0.0))
+    c_e1 = (c_e1 - clip_n * c_e1.dot(clip_n)).normalized()
+    c_e2 = clip_n.cross(c_e1).normalized()
+    bm_clip = bmesh.new()
+    bmesh.ops.create_cube(bm_clip, size=2.4)
+    for v in bm_clip.verts:
+        d = (v.co.y + 1.2) * 0.5
+        v.co = clip_origin + c_e1 * v.co.x + c_e2 * v.co.z + clip_n * d
+    clip_ob = new_mesh_object("_Tmp_Coch_Clip", bm_clip, col)
+    boolean_op(outer_ob, clip_ob, operation="DIFFERENCE", solver="FLOAT")
+    bpy.data.objects.remove(clip_ob, do_unlink=True)
+
+    # 4. Sculpted central Modiolus pillar + Osseous Spiral Lamina (OSL) spiraling shelf up to u=0.95
+    bm_mod = bmesh.new()
     m_rings = []
-    for k in range(14):
-        uk = k / 13.0
-        center = mod_origin + ax * (0.33 * INNER_SCALE * uk)
-        r_mod = 0.070 * INNER_SCALE * (1.0 - 0.65 * uk)
-        ring = [bm.verts.new(center + (e1 * math.cos(2 * math.pi * j / 24) + e2 * math.sin(2 * math.pi * j / 24)) * r_mod)
-                for j in range(24)]
+    mod_len = 0.270 * INNER_SCALE
+    for k in range(16):
+        uk = k / 15.0
+        center = mod_origin - ax * 0.014 + ax * (mod_len * uk)
+        r_mod = (0.068 - 0.044 * uk) * INNER_SCALE * (1.0 + 0.05 * math.sin(uk * math.pi * 10.0))
+        ring = [
+            bm_mod.verts.new(
+                center + (e1 * math.cos(2 * math.pi * j / 24) + e2 * math.sin(2 * math.pi * j / 24)) * r_mod
+            )
+            for j in range(24)
+        ]
         m_rings.append(ring)
-    for k in range(13):
+    for k in range(15):
         for j in range(24):
             jn = (j + 1) % 24
-            bm.faces.new((m_rings[k][j], m_rings[k][jn], m_rings[k + 1][jn], m_rings[k + 1][j]))
-    c0 = bm.verts.new(mod_origin)
-    c1 = bm.verts.new(mod_origin + ax * (0.34 * INNER_SCALE))
+            bm_mod.faces.new((m_rings[k][j], m_rings[k][jn], m_rings[k + 1][jn], m_rings[k + 1][j]))
+    mc0 = bm_mod.verts.new(mod_origin - ax * 0.016)
+    mc1 = bm_mod.verts.new(mod_origin - ax * 0.014 + ax * mod_len)
     for j in range(24):
         jn = (j + 1) % 24
-        bm.faces.new((c0, m_rings[0][jn], m_rings[0][j]))
-        bm.faces.new((c1, m_rings[-1][j], m_rings[-1][jn]))
+        bm_mod.faces.new((mc0, m_rings[0][jn], m_rings[0][j]))
+        bm_mod.faces.new((mc1, m_rings[-1][j], m_rings[-1][jn]))
 
-    ob = new_mesh_object("Cochlea_Shell_Back", bm, col)
-    apply_subsurf(ob, levels=1)
-    return ob
+    nu_osl = 124
+    osl_half_h = 0.0042 * INNER_SCALE
+    t_grid_o, b_grid_o = [], []
+    for iu in range(nu_osl):
+        u = 0.95 * (iu / (nu_osl - 1))
+        pt, _, radial, axis, _, tr = _cochlea_spine(u, coch_center)
+        inner_k, _ = _cochlea_bm_radial_bounds(u)
+        p_root = pt - radial * (tr * 1.15)
+        p_tip = pt + radial * ((inner_k + 0.025) * tr)
+        t_grid_o.append([
+            bm_mod.verts.new(p_root + axis * osl_half_h),
+            bm_mod.verts.new(p_tip + axis * (osl_half_h * 0.65)),
+        ])
+        b_grid_o.append([
+            bm_mod.verts.new(p_root - axis * osl_half_h),
+            bm_mod.verts.new(p_tip - axis * (osl_half_h * 0.65)),
+        ])
+    for iu in range(nu_osl - 1):
+        bm_mod.faces.new((t_grid_o[iu][0], t_grid_o[iu + 1][0], t_grid_o[iu + 1][1], t_grid_o[iu][1]))
+        bm_mod.faces.new((b_grid_o[iu][0], b_grid_o[iu][1], b_grid_o[iu + 1][1], b_grid_o[iu + 1][0]))
+        bm_mod.faces.new((t_grid_o[iu][0], b_grid_o[iu][0], b_grid_o[iu + 1][0], t_grid_o[iu + 1][0]))
+        bm_mod.faces.new((t_grid_o[iu][1], t_grid_o[iu + 1][1], b_grid_o[iu + 1][1], b_grid_o[iu][1]))
+    bm_mod.faces.new((t_grid_o[0][0], t_grid_o[0][1], b_grid_o[0][1], b_grid_o[0][0]))
+    bm_mod.faces.new((t_grid_o[-1][0], b_grid_o[-1][0], b_grid_o[-1][1], t_grid_o[-1][1]))
+
+    mod_ob = new_mesh_object("_Tmp_Coch_Modiolus", bm_mod, col)
+    boolean_op(outer_ob, mod_ob, operation="UNION", solver="FLOAT")
+    bpy.data.objects.remove(mod_ob, do_unlink=True)
+
+    outer_ob.name = "Cochlea_Shell_Back"
+    outer_ob.data.name = "Cochlea_Shell_Back"
+    apply_voxel_smooth_decimate(outer_ob, voxel_size=0.0085, smooth_iters=2, decimate_ratio=0.34)
+    keep_largest_islands(outer_ob, min_ratio=0.10)
+    cleanup_bmesh_object(outer_ob)
+    _seal_mesh_watertight(outer_ob, voxel_fallback=0.008)
+
+    bm_mk = bmesh.new()
+    try:
+        bm_mk.from_mesh(outer_ob.data)
+        mask_vals = []
+        for v in bm_mk.verts:
+            rel = v.co - mod_origin
+            h = rel.dot(ax)
+            rad_dist = (rel - ax * h).length
+            uk = max(0.0, min(1.0, h / max(1e-4, 0.270 * INNER_SCALE)))
+            r_mod_lim = (0.088 - 0.046 * uk) * INNER_SCALE
+            m_val = 1.0 - max(0.0, min(1.0, (rad_dist - r_mod_lim * 0.72) / (0.048 * INNER_SCALE)))
+            mask_vals.append(max(0.0, min(1.0, m_val)))
+    finally:
+        bm_mk.free()
+    set_float_attribute(outer_ob, "modiolus_mask", mask_vals)
+    return outer_ob
 
 
 def build_cochlea_full_shell(col: bpy.types.Collection, coch_center: Vector) -> bpy.types.Object:
-    """Build watertight 360-deg closed spiral snail shell for Exterior & X-Ray modes."""
+    """Build watertight 360-deg closed 2.65-turn conical snail shell for Exterior & X-Ray modes."""
     bm = bmesh.new()
-    nu, na_full, wall_ext = 128, 24, 0.032
+    nu, na_full, wall_ext = 128, 24, 0.038
     rings = []
     p0, t0, _, _, _, r0_base = _cochlea_spine(0.0, coch_center)
     p1, t1, _, _, _, r1_base = _cochlea_spine(1.0, coch_center)
@@ -994,7 +1094,6 @@ def build_cochlea_full_shell(col: bpy.types.Collection, coch_center: Vector) -> 
             inext = (ia + 1) % na_full
             bm.faces.new((rings[iu][ia], rings[iu][inext], rings[iu + 1][inext], rings[iu + 1][ia]))
 
-    # Dome caps at basal start (u=0) and cupola apex (u=1)
     cap0 = bm.verts.new(p0 - t0 * ((r0_base + wall_ext) * 0.45))
     cap1 = bm.verts.new(p1 + t1 * ((r1_base + wall_ext) * 0.45))
     for ia in range(na_full):
@@ -1002,18 +1101,17 @@ def build_cochlea_full_shell(col: bpy.types.Collection, coch_center: Vector) -> 
         bm.faces.new((cap0, rings[0][inext], rings[0][ia]))
         bm.faces.new((cap1, rings[-1][ia], rings[-1][inext]))
 
-    # Solid central modiolus core + short basal vestibule bridge so turns & vestibule fuse seamlessly
     ax = Vector((0.68, -0.66, 0.28)).normalized()
     e1 = Vector((0.0, 0.0, 1.0)).cross(ax).normalized()
     e2 = ax.cross(e1).normalized()
-    mod_origin = coch_center + Vector((0.02, 0.08, -0.02)) * INNER_SCALE
-    mod_base = mod_origin - ax * 0.024
-    mod_len = 0.33 * INNER_SCALE + 0.024
+    mod_origin = coch_center + Vector((0.02, 0.06, -0.02)) * INNER_SCALE
+    mod_base = mod_origin - ax * 0.028
+    mod_len = 0.282 * INNER_SCALE + 0.028
     m_rings = []
     for k in range(14):
         uk = k / 13.0
         center = mod_base + ax * (mod_len * uk)
-        r_mod = 0.088 * INNER_SCALE * (1.0 - 0.58 * uk)
+        r_mod = 0.096 * INNER_SCALE * (1.0 - 0.56 * uk)
         ring = [bm.verts.new(center + (e1 * math.cos(2 * math.pi * j / 24) + e2 * math.sin(2 * math.pi * j / 24)) * r_mod)
                 for j in range(24)]
         m_rings.append(ring)
@@ -1022,7 +1120,7 @@ def build_cochlea_full_shell(col: bpy.types.Collection, coch_center: Vector) -> 
             jn = (j + 1) % 24
             bm.faces.new((m_rings[k][j], m_rings[k][jn], m_rings[k + 1][jn], m_rings[k + 1][j]))
     c0 = bm.verts.new(mod_base - ax * 0.004)
-    c1 = bm.verts.new(mod_origin + ax * (0.355 * INNER_SCALE))
+    c1 = bm.verts.new(mod_origin + ax * (0.285 * INNER_SCALE))
     for j in range(24):
         jn = (j + 1) % 24
         bm.faces.new((c0, m_rings[0][jn], m_rings[0][j]))
@@ -1030,15 +1128,15 @@ def build_cochlea_full_shell(col: bpy.types.Collection, coch_center: Vector) -> 
 
     add_swept_tube_to_bm(
         bm,
-        [p0, p0.lerp(Vector((0.68, 0.03, 0.10)), 0.5), Vector((0.68, 0.03, 0.10))],
-        [r0_base + wall_ext, 0.078, 0.082],
+        [p0, p0.lerp(Vector((0.68, 0.02, 0.09)), 0.5), Vector((0.68, 0.02, 0.09))],
+        [r0_base + wall_ext, 0.086, 0.088],
         sides=20,
         cap_start=True,
         cap_end=True,
     )
 
     ob = new_mesh_object("Cochlea_Shell_Front", bm, col)
-    apply_voxel_smooth_decimate(ob, voxel_size=0.0095, smooth_iters=2, decimate_ratio=0.40)
+    apply_voxel_smooth_decimate(ob, voxel_size=0.0095, smooth_iters=2, decimate_ratio=0.35)
     keep_largest_islands(ob, min_ratio=0.10)
     cleanup_bmesh_object(ob)
     set_origin_world(ob, coch_center)
@@ -1046,17 +1144,19 @@ def build_cochlea_full_shell(col: bpy.types.Collection, coch_center: Vector) -> 
 
 
 def build_basilar_membrane(col: bpy.types.Collection, coch_center: Vector) -> bpy.types.Object:
+    """4.3x widening tonotopic basilar ribbon stopping cleanly at u=0.96 before the apical helicotrema."""
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
-    nu, nw, thick = 140, 5, 0.006
+    nu, nw, thick = 150, 6, 0.0055
 
     top_grid, bot_grid = [], []
     for iu in range(nu):
-        u = iu / (nu - 1)
+        u_raw = iu / (nu - 1)
+        u = 0.96 * u_raw
         pt, _, radial, axis, _, tr = _cochlea_spine(u, coch_center)
-        width = (0.020 + 0.025 * u) * INNER_SCALE
-        inner_edge = pt - radial * (tr * 0.68)
-        outer_edge = inner_edge + radial * width
+        inner_k, outer_k = _cochlea_bm_radial_bounds(u)
+        inner_edge = pt + radial * (inner_k * tr)
+        outer_edge = pt + radial * (outer_k * tr)
         row_t, row_b = [], []
         for iw in range(nw):
             p = inner_edge.lerp(outer_edge, iw / (nw - 1))
@@ -1101,18 +1201,20 @@ def build_basilar_membrane(col: bpy.types.Collection, coch_center: Vector) -> bp
 
 
 def build_hair_cells_organ(col: bpy.types.Collection, coch_center: Vector) -> bpy.types.Object:
+    """Sleek golden-cream Organ of Corti sensory crest seated cleanly atop Basilar_Membrane."""
     bm = bmesh.new()
-    nu = 130
+    nu = 136
     pts, rads = [], []
     for iu in range(nu):
-        u = iu / (nu - 1)
+        u = 0.95 * (iu / (nu - 1))
         pt, _, radial, axis, _, tr = _cochlea_spine(u, coch_center)
-        width = (0.020 + 0.025 * u) * INNER_SCALE
-        ridge = pt - radial * (tr * 0.68) + radial * (width * 0.54) + axis * 0.009
+        inner_k, outer_k = _cochlea_bm_radial_bounds(u)
+        mid_k = inner_k + (outer_k - inner_k) * 0.46
+        ridge = pt + radial * (mid_k * tr) + axis * (0.0068 * INNER_SCALE)
         pts.append(ridge)
-        pulse = 1.0 + 0.16 * math.sin(u * 85.0 * math.pi)
-        rads.append((0.0075 + 0.0040 * u) * pulse)
-    add_swept_tube_to_bm(bm, pts, rads, sides=10, cap_start=True, cap_end=True, elliptical_aspect=0.8)
+        pulse = 1.0 + 0.14 * math.sin(u * 85.0 * math.pi)
+        rads.append((0.0052 + 0.0024 * u) * pulse)
+    add_swept_tube_to_bm(bm, pts, rads, sides=10, cap_start=True, cap_end=True, elliptical_aspect=0.72)
     return new_mesh_object("Hair_Cells_Organ", bm, col)
 
 
@@ -1306,6 +1408,22 @@ def split_vestibulocochlear_nerve(
         keep_largest_islands(out, min_ratio=0.15)
         cleanup_bmesh_object(out)
         _seal_mesh_watertight(out, voxel_fallback=0.009)
+        if name == "Auditory_Nerve":
+            # Keep cochlear nerve emerging cleanly into posterior Modiolus base without crossing the open front turn
+            bm_trim = bmesh.new()
+            bmesh.ops.create_cube(bm_trim, size=2.0)
+            for v in bm_trim.verts:
+                v.co = Vector((
+                    0.50 + (v.co.x + 1.0) * 0.185,   # x: 0.50 .. 0.87
+                    -0.48 + (v.co.y + 1.0) * 0.165,  # y: -0.48 .. -0.15
+                    -0.30 + (v.co.z + 1.0) * 0.35,
+                ))
+            trim_ob = new_mesh_object("_Tmp_Trim_ANerve", bm_trim, col)
+            boolean_op(out, trim_ob, operation="DIFFERENCE", solver="FLOAT")
+            bpy.data.objects.remove(trim_ob, do_unlink=True)
+            keep_largest_islands(out, min_ratio=0.15)
+            cleanup_bmesh_object(out)
+            _seal_mesh_watertight(out, voxel_fallback=0.009)
         _, _, cen = world_bbox(out)
         set_origin_world(out, cen)
         return out
@@ -1368,38 +1486,46 @@ def build_cavity_cutters(col: bpy.types.Collection, canal_start: Vector,
     bmesh.ops.create_icosphere(bm2, subdivisions=3, radius=1.0)
     tymp_c = Vector((ed_center.x + 0.14, y_cut_bone + 0.05, ed_center.z + 0.10))
     for v in bm2.verts:
-        v.co = Vector((v.co.x * 0.38, v.co.y * 0.34, v.co.z * 0.42)) + tymp_c
+        p = Vector((v.co.x * 0.38, v.co.y * 0.34, v.co.z * 0.42)) + tymp_c
+        p.y = min(p.y, 0.59)
+        v.co = p
     # Add smaller epitympanic attic dome tightly around malleus/incus heads
     bm2_attic = bmesh.new()
     bmesh.ops.create_icosphere(bm2_attic, subdivisions=2, radius=0.28)
     for v in bm2_attic.verts:
-        v.co = Vector((v.co.x * 0.95 + oss_cen.x + 0.02,
-                       v.co.y * 1.10 + oss_cen.y + 0.06,
-                       v.co.z * 0.95 + oss_cen.z + 0.14))
+        p = Vector((v.co.x * 0.95 + oss_cen.x + 0.02,
+                    v.co.y * 1.10 + oss_cen.y + 0.06,
+                    v.co.z * 0.95 + oss_cen.z + 0.14))
+        p.y = min(p.y, 0.59)
+        v.co = p
     attic_ob = new_mesh_object("_Tmp_Attic", bm2_attic, col)
     tymp_ob = new_mesh_object("_Cut_Tymp", bm2, col)
     boolean_op(tymp_ob, attic_ob, operation="UNION", solver="FLOAT")
     bpy.data.objects.remove(attic_ob, do_unlink=True)
     cutters["tymp"] = tymp_ob
 
-    # 3. Tightly Contoured Labyrinth Pocket (hugging Semicircular Canals + Cochlea, NOT a huge round bowl!)
+    # 3. Tightly Contoured Labyrinth Pocket (prevent punching through thin superior-posterior bone wall!)
     bm3a = bmesh.new()
     bmesh.ops.create_icosphere(bm3a, subdivisions=3, radius=1.0)
     sc_cen = (canals_lo + canals_hi) * 0.5
-    sc_rad = (canals_hi - canals_lo) * 0.5 + Vector((0.065, 0.08, 0.070))
+    sc_rad = (canals_hi - canals_lo) * 0.5 + Vector((0.080, 0.115, 0.095))
     for v in bm3a.verts:
         p = Vector((v.co.x * sc_rad.x, v.co.y * sc_rad.y, v.co.z * sc_rad.z)) + sc_cen
-        p.y = min(p.y, 0.90)  # keep posterior cortical wall intact!
+        t_hi = max(0.0, min(1.0, (p.z - 0.32) / 0.12))
+        p_y_z = 0.84 * (1.0 - t_hi) + 0.58 * t_hi
+        t_lat = max(0.0, min(1.0, (0.62 - p.x) / 0.14))
+        p_y_x = 0.84 * (1.0 - t_lat) + 0.66 * t_lat
+        p.y = min(p.y, p_y_z, p_y_x)
         v.co = p
     lab_ob = new_mesh_object("_Cut_Lab", bm3a, col)
 
     bm3b = bmesh.new()
     bmesh.ops.create_icosphere(bm3b, subdivisions=3, radius=1.0)
     co_cen = (coch_lo + coch_hi) * 0.5
-    co_rad = (coch_hi - coch_lo) * 0.5 + Vector((0.065, 0.12, 0.065))
+    co_rad = (coch_hi - coch_lo) * 0.5 + Vector((0.085, 0.11, 0.085))
     for v in bm3b.verts:
         p = Vector((v.co.x * co_rad.x, v.co.y * co_rad.y, v.co.z * co_rad.z)) + co_cen
-        p.y = min(p.y, 0.88)
+        p.y = min(p.y, 0.72)
         v.co = p
     co_cut = new_mesh_object("_Tmp_CoCut", bm3b, col)
     boolean_op(lab_ob, co_cut, operation="UNION", solver="FLOAT")
@@ -1510,33 +1636,33 @@ def build_temporal_housing(col: bpy.types.Collection, cutters: dict[str, bpy.typ
             u = tx / 0.34
             s = u * u * (3.0 - 2.0 * u)
             y_lo = -0.14 * (1.0 - s) + (-0.36) * s
-            y_hi = 0.54 * (1.0 - s) + 0.62 * s
+            y_hi = 0.72 * (1.0 - s) + 0.88 * s
             z_lo = -0.42 * (1.0 - s) + (-0.46) * s
             z_hi = 0.30 * (1.0 - s) + 0.56 * s
         elif tx < 0.68:
-            # Middle/inner ear petrous pyramid: thick anterior floor over Cochlea + arcuate eminence over Anterior Canal
+            # Middle/inner ear petrous pyramid: thick posterior cortical wall behind Anterior Canal + full Cochlea floor
             u = (tx - 0.34) / 0.34
             s = u * u * (3.0 - 2.0 * u)
             y_lo = -0.36 * (1.0 - s) + (c_lo.y - 0.17) * s
-            y_hi = 0.62 * (1.0 - s) + max(v_hi.y + 0.14, 0.86) * s
+            y_hi = 0.88 * (1.0 - s) + max(v_hi.y + 0.28, 1.04) * s
             z_lo = -0.46 * (1.0 - s) + min(c_lo.z - 0.14, -0.36) * s
-            z_hi = 0.56 * (1.0 - s) + max(v_hi.z + 0.08, 0.80) * s
+            z_hi = 0.56 * (1.0 - s) + max(v_hi.z + 0.10, 0.82) * s
         else:
             # Taper inward smoothly toward blunt medial petrous apex enclosing IAM / CN VIII
             u = (tx - 0.68) / 0.32
             s = u * u * (3.0 - 2.0 * u)
             y_lo = (c_lo.y - 0.17) * (1.0 - s) + (-0.38) * s
-            y_hi = max(v_hi.y + 0.14, 0.86) * (1.0 - s) + 0.32 * s
+            y_hi = max(v_hi.y + 0.28, 1.04) * (1.0 - s) + 0.44 * s
             z_lo = min(c_lo.z - 0.14, -0.36) * (1.0 - s) + (-0.22) * s
-            z_hi = max(v_hi.z + 0.08, 0.80) * (1.0 - s) + 0.32 * s
+            z_hi = max(v_hi.z + 0.10, 0.82) * (1.0 - s) + 0.34 * s
 
-        # Taper posterior superior crest gently, while keeping anterior cochlea coverage full thickness
-        crest_taper = 1.0 - 0.22 * max(0.0, nz) * min(1.0, max(0.0, (tx - 0.28) / 0.52))
+        # Preserve thick solid superior-posterior cortical bone wall behind semicircular canals
+        crest_taper = 1.0 - 0.06 * max(0.0, nz) * min(1.0, max(0.0, (tx - 0.28) / 0.52))
         y_scale = crest_taper if ny > 0.0 else 1.0
         if ny <= 0.0:
             round_env = math.sqrt(max(0.55, 1.0 - 0.10 * (nx ** 4) - 0.06 * (ny ** 4) - 0.08 * (nz ** 4)))
         else:
-            round_env = math.sqrt(max(0.32, 1.0 - 0.15 * (nx ** 4) - 0.12 * (ny ** 4) - 0.10 * (nz ** 4)))
+            round_env = math.sqrt(max(0.68, 1.0 - 0.10 * (nx ** 4) - 0.06 * (ny ** 4) - 0.08 * (nz ** 4)))
         y_mid = 0.5 * (y_lo + y_hi)
         z_mid = 0.5 * (z_lo + z_hi)
         y = y_mid + ny * 0.5 * (y_hi - y_lo) * y_scale * round_env
@@ -1591,7 +1717,7 @@ def build_temporal_housing(col: bpy.types.Collection, cutters: dict[str, bpy.typ
     for c in cutters.values():
         boolean_op(back, c, operation="DIFFERENCE", solver="FLOAT")
 
-    apply_voxel_smooth_decimate(back, voxel_size=0.019, smooth_iters=1, decimate_ratio=0.26)
+    apply_voxel_smooth_decimate(back, voxel_size=0.015, smooth_iters=3, decimate_ratio=0.34)
     keep_largest_islands(back, min_ratio=0.10)
 
     bm_m = bmesh.new()
@@ -1786,21 +1912,42 @@ def build_tympanic_cavity_lining(col: bpy.types.Collection, ed_center: Vector,
                                  y_cut_bone: float,
                                  labyrinth_avoid: list[bpy.types.Object],
                                  middle_avoid: list[bpy.types.Object]) -> bpy.types.Object:
-    """Deep dark-maroon wet mucosal pocket lining behind the ossicles, cleanly cleared from vestibule & canals."""
-    bm = bmesh.new()
-    # Tightened concave crescent backdrop seated inside lateral tympanic recess without entering _Cut_Lab
-    u_steps, v_steps = 22, 18
-    rx, rz = 0.25, 0.31
-    cx, cz = ed_center.x + 0.11, ed_center.z + 0.03
-    y_rim = y_cut_bone + 0.025
-    y_deep = y_cut_bone + 0.31
-    thick = 0.026
+    """Silky-smooth dark-maroon mucosal cushion behind ossicles (BVH soft-repulsion + Subsurf, 0 holes/serration)."""
+    from mathutils.bvhtree import BVHTree
 
-    f_grid, b_grid = [], []
+    def _merged_bvh(objs: list[bpy.types.Object]) -> BVHTree:
+        bm_c = bmesh.new()
+        for src in objs:
+            if src is None or src.type != "MESH":
+                continue
+            bm_p = bmesh.new()
+            bm_p.from_mesh(src.data)
+            bm_p.transform(src.matrix_world)
+            tmp_m = bpy.data.meshes.new("_tmp_bvh_m")
+            bm_p.to_mesh(tmp_m)
+            bm_p.free()
+            bm_c.from_mesh(tmp_m)
+            bpy.data.meshes.remove(tmp_m)
+        bmesh.ops.triangulate(bm_c, faces=bm_c.faces)
+        tree = BVHTree.FromBMesh(bm_c)
+        bm_c.free()
+        return tree
+
+    lab_bvh = _merged_bvh(labyrinth_avoid)
+    mid_bvh = _merged_bvh(middle_avoid)
+
+    u_steps, v_steps = 22, 18
+    rx, rz = 0.175, 0.27
+    cx, cz = ed_center.x + 0.175, ed_center.z + 0.025
+    y_rim = y_cut_bone + 0.045
+    y_deep = y_cut_bone + 0.31
+
+    f_pts: list[list[Vector]] = []
+    dome_grid: list[list[float]] = []
     for iv in range(v_steps):
         tv = iv / (v_steps - 1)
         phi = (tv - 0.5) * math.pi * 0.88
-        fr, br = [], []
+        row_p, row_d = [], []
         for iu in range(u_steps):
             tu = iu / (u_steps - 1)
             th = (tu - 0.5) * math.pi * 0.88
@@ -1808,16 +1955,82 @@ def build_tympanic_cavity_lining(col: bpy.types.Collection, ed_center: Vector,
             pz = cz + math.sin(phi) * rz
             dome = math.cos(th) * math.cos(phi)
             py = y_rim + dome * (y_deep - y_rim)
-            fr.append(bm.verts.new(Vector((px, py, pz))))
-            br.append(bm.verts.new(Vector((px, py + thick, pz))))
-        f_grid.append(fr)
-        b_grid.append(br)
+            row_p.append(Vector((px, py, pz)))
+            row_d.append(dome)
+        f_pts.append(row_p)
+        dome_grid.append(row_d)
+
+    def _is_inside(bvh: BVHTree, p: Vector) -> bool:
+        hit = bvh.ray_cast(p, Vector((0.37, 0.61, 0.70)).normalized(), 2.0)
+        if hit[0] is not None and hit[1].dot(Vector((0.37, 0.61, 0.70))) > 0.0:
+            return True
+        return False
+
+    for it_rep in range(10):
+        for iv in range(v_steps):
+            for iu in range(u_steps):
+                p = f_pts[iv][iu]
+                loc_l, _, _, dist_l = lab_bvh.find_nearest(p)
+                if loc_l is not None and (dist_l < 0.038 or _is_inside(lab_bvh, p)):
+                    out_dir = Vector((-1.0, 0.15, -0.08)).normalized()
+                    if dist_l > 1e-5 and not _is_inside(lab_bvh, p):
+                        cand = (p - loc_l).normalized()
+                        if cand.x <= -0.15:
+                            out_dir = (cand * 0.6 + Vector((-1.0, 0.1, 0.0)) * 0.4).normalized()
+                    push = max(0.004, 0.042 - dist_l) if not _is_inside(lab_bvh, p) else dist_l + 0.042
+                    p = p + out_dir * push
+                    f_pts[iv][iu] = p
+
+                loc_m, _, _, dist_m = mid_bvh.find_nearest(p)
+                if loc_m is not None and (dist_m < 0.018 or _is_inside(mid_bvh, p)):
+                    if p.x < 0.28:
+                        esc = Vector((0.86, 0.50, 0.06)).normalized()
+                    elif p.z < ed_center.z - 0.18 and loc_m.z < p.z + 0.04:
+                        esc = Vector((-0.10, 0.65, 0.75)).normalized()
+                    else:
+                        esc = Vector((0.20, 0.96, 0.06)).normalized()
+                    if dist_m > 1e-5 and not _is_inside(mid_bvh, p) and p.x >= 0.28:
+                        cand = (p - loc_m).normalized()
+                        esc = (cand * 0.65 + esc * 0.35).normalized()
+                    push = max(0.004, 0.020 - dist_m) if not _is_inside(mid_bvh, p) else dist_m + 0.022
+                    p = p + esc * push
+                    f_pts[iv][iu] = p
+
+        if it_rep < 7:
+            for _sm in range(2):
+                next_pts = [[pt.copy() for pt in row] for row in f_pts]
+                for iv in range(1, v_steps - 1):
+                    for iu in range(1, u_steps - 1):
+                        avg = (f_pts[iv - 1][iu] + f_pts[iv + 1][iu] + f_pts[iv][iu - 1] + f_pts[iv][iu + 1]) * 0.25
+                        next_pts[iv][iu] = f_pts[iv][iu].lerp(avg, 0.35)
+                f_pts = next_pts
+
+    b_pts: list[list[Vector]] = []
+    for iv in range(v_steps):
+        row_b = []
+        for iu in range(u_steps):
+            thick_local = 0.044 * (0.55 + 0.45 * dome_grid[iv][iu])
+            pb = f_pts[iv][iu] + Vector((0.0, thick_local, 0.0))
+            loc_l, _, _, dist_l = lab_bvh.find_nearest(pb)
+            if loc_l is not None and (dist_l < 0.032 or _is_inside(lab_bvh, pb)):
+                push = max(0.004, 0.036 - dist_l) if not _is_inside(lab_bvh, pb) else dist_l + 0.036
+                pb = pb + Vector((-1.0, 0.05, 0.0)).normalized() * push
+            loc_m2, _, _, dist_m2 = mid_bvh.find_nearest(pb)
+            if loc_m2 is not None and (dist_m2 < 0.016 or _is_inside(mid_bvh, pb)):
+                esc2 = Vector((0.86, 0.50, 0.06)).normalized() if pb.x < 0.28 else Vector((0.15, 0.96, 0.05)).normalized()
+                push = max(0.003, 0.018 - dist_m2) if not _is_inside(mid_bvh, pb) else dist_m2 + 0.020
+                pb = pb + esc2 * push
+            row_b.append(pb)
+        b_pts.append(row_b)
+
+    bm = bmesh.new()
+    f_grid = [[bm.verts.new(p) for p in row] for row in f_pts]
+    b_grid = [[bm.verts.new(p) for p in row] for row in b_pts]
 
     for iv in range(v_steps - 1):
         for iu in range(u_steps - 1):
             bm.faces.new((f_grid[iv][iu], f_grid[iv][iu + 1], f_grid[iv + 1][iu + 1], f_grid[iv + 1][iu]))
             bm.faces.new((b_grid[iv][iu], b_grid[iv + 1][iu], b_grid[iv + 1][iu + 1], b_grid[iv][iu + 1]))
-    # Stitch perimeter rim closed cleanly
     for iu in range(u_steps - 1):
         bm.faces.new((f_grid[0][iu], b_grid[0][iu], b_grid[0][iu + 1], f_grid[0][iu + 1]))
         bm.faces.new((f_grid[-1][iu], f_grid[-1][iu + 1], b_grid[-1][iu + 1], b_grid[-1][iu]))
@@ -1826,47 +2039,8 @@ def build_tympanic_cavity_lining(col: bpy.types.Collection, ed_center: Vector,
         bm.faces.new((f_grid[iv][-1], b_grid[iv][-1], b_grid[iv + 1][-1], f_grid[iv + 1][-1]))
 
     ob = new_mesh_object("Tympanic_Cavity_Lining", bm, col)
-
-    def _make_inflated_clearance(name: str, objs: list[bpy.types.Object], margin: float,
-                                 voxel_size: float = 0.016) -> bpy.types.Object:
-        bm_c = bmesh.new()
-        for src in objs:
-            if src is None or src.type != "MESH":
-                continue
-            bm_part = bmesh.new()
-            bm_part.from_mesh(src.data)
-            bm_part.transform(src.matrix_world)
-            bmesh.ops.recalc_face_normals(bm_part, faces=bm_part.faces[:])
-            bm_part.normal_update()
-            for v in bm_part.verts:
-                v.co += v.normal * margin
-            tmp_mesh = bpy.data.meshes.new("_tmp_clr_m")
-            bm_part.to_mesh(tmp_mesh)
-            bm_part.free()
-            bm_c.from_mesh(tmp_mesh)
-            bpy.data.meshes.remove(tmp_mesh)
-        clr_ob = new_mesh_object(name, bm_c, col)
-        _select_only([clr_ob], active=clr_ob)
-        m_vox = clr_ob.modifiers.new("ClearVox", "REMESH")
-        m_vox.mode = "VOXEL"
-        m_vox.voxel_size = voxel_size
-        m_sm = clr_ob.modifiers.new("ClearSm", "SMOOTH")
-        m_sm.factor = 0.5
-        m_sm.iterations = 2
-        bpy.ops.object.modifier_apply(modifier=m_vox.name)
-        bpy.ops.object.modifier_apply(modifier=m_sm.name)
-        cleanup_bmesh_object(clr_ob)
-        return clr_ob
-
-    lab_clr = _make_inflated_clearance("_Tmp_Lab_Clearance", labyrinth_avoid, margin=0.030, voxel_size=0.016)
-    mid_clr = _make_inflated_clearance("_Tmp_Mid_Clearance", middle_avoid, margin=0.014, voxel_size=0.016)
-    boolean_op(ob, lab_clr, operation="DIFFERENCE", solver="FLOAT")
-    boolean_op(ob, mid_clr, operation="DIFFERENCE", solver="FLOAT")
-    bpy.data.objects.remove(lab_clr, do_unlink=True)
-    bpy.data.objects.remove(mid_clr, do_unlink=True)
-
-    apply_voxel_smooth_decimate(ob, voxel_size=0.013, smooth_iters=2, decimate_ratio=0.42)
-    keep_largest_islands(ob, min_ratio=0.20)
+    cleanup_bmesh_object(ob)
+    apply_subsurf(ob, levels=1)
     return ob
 
 
@@ -2423,51 +2597,79 @@ def _make_pro_materials() -> dict[str, bpy.types.Material]:
     bsdf.inputs["Roughness"].default_value = 0.24
     bsdf.inputs["Coat Weight"].default_value = 0.42
 
-    # 10. Mat_Labyrinth_Bone: satin pearl-ivory labyrinth shell + crisp inter-turn crease AO
+    # 10. Mat_Labyrinth_Bone: satin pearl-ivory labyrinth shell + creamy porous Modiolus & OSL shading
     _, nt, bsdf = base_mat("Mat_Labyrinth_Bone")
     tc = nt.nodes.new("ShaderNodeTexCoord")
+    attr_mod = nt.nodes.new("ShaderNodeAttribute")
+    attr_mod.attribute_name = "modiolus_mask"
     ao6 = nt.nodes.new("ShaderNodeAmbientOcclusion")
     ao6.samples = 6
     ao6.inputs["Distance"].default_value = 0.18
     n6 = nt.nodes.new("ShaderNodeTexNoise")
     n6.inputs["Scale"].default_value = 30.0
+    vor_mod = nt.nodes.new("ShaderNodeTexVoronoi")
+    vor_mod.feature = "F1"
+    vor_mod.inputs["Scale"].default_value = 54.0
     r6 = nt.nodes.new("ShaderNodeValToRGB")
-    r6.color_ramp.elements[0].color = (0.84, 0.78, 0.72, 1.0)
+    r6.color_ramp.elements[0].color = (0.85, 0.79, 0.73, 1.0)
     r6.color_ramp.elements[1].color = (0.96, 0.92, 0.87, 1.0)
+    r_mod = nt.nodes.new("ShaderNodeValToRGB")
+    r_mod.color_ramp.elements[0].color = (0.78, 0.67, 0.38, 1.0)
+    r_mod.color_ramp.elements[1].color = (0.95, 0.88, 0.62, 1.0)
+    mix_mod_col = nt.nodes.new("ShaderNodeMix")
+    mix_mod_col.data_type = "RGBA"
     ao6_r = nt.nodes.new("ShaderNodeValToRGB")
-    ao6_r.color_ramp.elements[0].color = (0.52, 0.38, 0.33, 1.0)
+    ao6_r.color_ramp.elements[0].color = (0.56, 0.42, 0.36, 1.0)
     ao6_r.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
     mix6 = nt.nodes.new("ShaderNodeMix")
     mix6.data_type = "RGBA"
     mix6.blend_type = "MULTIPLY"
-    mix6.inputs["Factor"].default_value = 0.75
+    mix6.inputs["Factor"].default_value = 0.72
+    mix_bump_h = nt.nodes.new("ShaderNodeMix")
+    mix_bump_h.data_type = "FLOAT"
     b6 = nt.nodes.new("ShaderNodeBump")
-    b6.inputs["Strength"].default_value = 0.05
-    b6.inputs["Distance"].default_value = 0.006
+    b6.inputs["Strength"].default_value = 0.09
+    b6.inputs["Distance"].default_value = 0.008
     nt.links.new(tc.outputs["Object"], n6.inputs["Vector"])
+    nt.links.new(tc.outputs["Object"], vor_mod.inputs["Vector"])
     nt.links.new(n6.outputs["Fac"], r6.inputs["Fac"])
+    nt.links.new(vor_mod.outputs["Distance"], r_mod.inputs["Fac"])
+    nt.links.new(attr_mod.outputs["Fac"], mix_mod_col.inputs["Factor"])
+    nt.links.new(r6.outputs["Color"], mix_mod_col.inputs["A"])
+    nt.links.new(r_mod.outputs["Color"], mix_mod_col.inputs["B"])
     nt.links.new(ao6.outputs["AO"], ao6_r.inputs["Fac"])
-    nt.links.new(r6.outputs["Color"], mix6.inputs["A"])
+    nt.links.new(mix_mod_col.outputs["Result"], mix6.inputs["A"])
     nt.links.new(ao6_r.outputs["Color"], mix6.inputs["B"])
     nt.links.new(mix6.outputs["Result"], bsdf.inputs["Base Color"])
-    nt.links.new(n6.outputs["Fac"], b6.inputs["Height"])
+    nt.links.new(attr_mod.outputs["Fac"], mix_bump_h.inputs["Factor"])
+    nt.links.new(n6.outputs["Fac"], mix_bump_h.inputs["A"])
+    nt.links.new(vor_mod.outputs["Distance"], mix_bump_h.inputs["B"])
+    nt.links.new(mix_bump_h.outputs["Result"], b6.inputs["Height"])
     nt.links.new(b6.outputs["Normal"], bsdf.inputs["Normal"])
     bsdf.inputs["Roughness"].default_value = 0.22
     bsdf.inputs["Coat Weight"].default_value = 0.55
 
-    # 11. Mat_Basilar_Membrane
+    # 11. Mat_Basilar_Membrane (rich indigo-violet base -> cyan -> emerald -> amber -> coral-red apex tonotopic map)
     _, nt, bsdf = base_mat("Mat_Basilar_Membrane")
     tc = nt.nodes.new("ShaderNodeTexCoord")
     sep7 = nt.nodes.new("ShaderNodeSeparateXYZ")
     r7 = nt.nodes.new("ShaderNodeValToRGB")
-    r7.color_ramp.elements[0].color = (0.10, 0.76, 0.84, 1.0)
-    r7.color_ramp.elements[1].color = (0.34, 0.90, 0.58, 1.0)
+    r7.color_ramp.elements[0].position = 0.0
+    r7.color_ramp.elements[0].color = (0.26, 0.22, 0.82, 1.0)
+    el_c = r7.color_ramp.elements.new(0.28)
+    el_c.color = (0.12, 0.56, 0.92, 1.0)
+    el_g = r7.color_ramp.elements.new(0.55)
+    el_g.color = (0.14, 0.82, 0.42, 1.0)
+    el_a = r7.color_ramp.elements.new(0.80)
+    el_a.color = (0.96, 0.76, 0.14, 1.0)
+    r7.color_ramp.elements[-1].position = 1.0
+    r7.color_ramp.elements[-1].color = (0.94, 0.26, 0.16, 1.0)
     nt.links.new(tc.outputs["UV"], sep7.inputs["Vector"])
     nt.links.new(sep7.outputs["X"], r7.inputs["Fac"])
     nt.links.new(r7.outputs["Color"], bsdf.inputs["Base Color"])
     bsdf.inputs["Roughness"].default_value = 0.22
-    bsdf.inputs["Emission Color"].default_value = (0.06, 0.36, 0.38, 1.0)
-    bsdf.inputs["Emission Strength"].default_value = 0.18
+    bsdf.inputs["Emission Color"].default_value = (0.04, 0.14, 0.18, 1.0)
+    bsdf.inputs["Emission Strength"].default_value = 0.10
 
     # 12. Mat_Hair_Cells
     _, nt, bsdf = base_mat("Mat_Hair_Cells")
@@ -2902,15 +3104,15 @@ def build_pro() -> None:
         ry=0.062, rz=0.044, bulge=0.008,
     )
 
-    # Round Window anchored flush onto lowest basal point of Cochlea_Shell_Back wall
-    basal_samples = [_cochlea_spine(0.01 * k, c_cen) for k in range(20)]
-    pt_rw, _, rad_rw, _, _, tr_rw = min(basal_samples, key=lambda s: s[0].z)
-    rw_center = pt_rw - Vector((0.018, tr_rw * 0.72, 0.018))
+    # Round Window anchored flush into the inferior-lateral basal scala tympani wall recess
+    basal_samples = [_cochlea_spine(0.01 * k, c_cen) for k in range(2, 10)]
+    pt_rw, _, rad_rw, ax_rw, _, tr_rw = min(basal_samples, key=lambda s: s[0].z)
+    rw_center = pt_rw - ax_rw * (tr_rw * 0.75) - Vector((0.010, 0.014, 0.010))
     round_win = build_window_membrane(
         "Round_Window", col,
         center=rw_center,
-        normal=Vector((-0.82, -0.45, -0.35)),
-        ry=0.048, rz=0.048, bulge=0.014,
+        normal=Vector((-0.78, -0.42, -0.46)),
+        ry=0.044, rz=0.044, bulge=0.010,
     )
 
     eust_start = Vector((ed_center.x + 0.25, y_cut_bone - 0.03, ed_center.z - 0.26))

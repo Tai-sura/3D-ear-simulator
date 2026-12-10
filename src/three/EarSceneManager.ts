@@ -1293,17 +1293,21 @@ export class EarSceneManager {
           `#include <emissivemap_fragment>
            float fMask = mix(1.0, smoothstep(0.24, 0.44, vEarUv.x), uNihl);
            vec3 spectrum = mix(
-             vec3(0.05, 0.72, 0.92),
-             mix(vec3(0.16, 0.85, 0.68), vec3(0.95, 0.68, 0.16), smoothstep(0.45, 1.0, vEarUv.x)),
-             smoothstep(0.0, 0.55, vEarUv.x)
+             vec3(0.26, 0.22, 0.82),
+             mix(
+               vec3(0.14, 0.82, 0.42),
+               mix(vec3(0.96, 0.76, 0.14), vec3(0.94, 0.26, 0.16), smoothstep(0.75, 1.0, vEarUv.x)),
+               smoothstep(0.42, 0.78, vEarUv.x)
+             ),
+             smoothstep(0.0, 0.52, vEarUv.x)
            );
            float peakEnv = bekEnv(vEarUv.x, uPeakU);
            float pulseWave = 0.65 + 0.35 * sin(vEarUv.x * 38.0 - uPhase);
-           vec3 peakGlow = vec3(0.12, 0.92, 1.0);
+           vec3 peakGlow = vec3(0.16, 0.94, 1.0);
            float peakEnv2 = bekEnv(vEarUv.x, uPeakU2) * uDualActive;
            vec3 peakGlow2 = vec3(1.0, 0.72, 0.16);
            float nihlZone = (1.0 - smoothstep(0.18, 0.38, vEarUv.x)) * uNihl;
-           totalEmissiveRadiance += spectrum * 0.18;
+           totalEmissiveRadiance += spectrum * 0.12;
            totalEmissiveRadiance += peakGlow * peakEnv * fMask * (0.85 + 1.25 * pulseWave * uActive);
            totalEmissiveRadiance += peakGlow2 * peakEnv2 * fMask * (0.85 + 1.25 * uActive);
            totalEmissiveRadiance += vec3(0.62, 0.10, 0.12) * nihlZone * 0.72;`

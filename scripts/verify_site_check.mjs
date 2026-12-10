@@ -418,6 +418,14 @@ async function run() {
     shots.balance_yaw_posterior = await probeMetrics(page, false);
     await page.screenshot({ path: path.join(OUT_DIR, 'web_balance_yaw_posterior.png') });
 
+    // F2: Isolated Posterior Vestibule + Lateral Semicircular Canal Check (Bone OFF)
+    await page.evaluate(() => {
+      window.__app.setBoneVisible(false);
+    });
+    await new Promise((r) => setTimeout(r, 500));
+    shots.balance_yaw_posterior_nobone = await probeMetrics(page, false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'web_balance_yaw_posterior_nobone.png') });
+
     // G: Eustachian-Eardrum Close-Up Zero-Overlap Check (Exterior Isolated)
     await page.evaluate(() => {
       window.__app.setBalanceAxis('none');

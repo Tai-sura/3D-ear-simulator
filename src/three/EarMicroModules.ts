@@ -44,7 +44,15 @@ export class CochleaFluidModule {
 
   public build(curvePts: { pos: THREE.Vector3; u: number }[]): void {
     if (curvePts.length < 4) return;
-    const curve = new THREE.CatmullRomCurve3(curvePts.map((p) => p.pos.clone()));
+    const rawPts = curvePts.map((p) => p.pos.clone());
+    // Split gently into Scala Vestibuli (above basilar membrane) and Scala Tympani (below basilar membrane) along glTF cochlea axis
+    const cochAxis = new THREE.Vector3(0.68, 0.28, 0.66).normalize();
+    const vestibuliCurve = new THREE.CatmullRomCurve3(
+      rawPts.map((p) => p.clone().addScaledVector(cochAxis, 0.017))
+    );
+    const tympaniCurve = new THREE.CatmullRomCurve3(
+      rawPts.map((p) => p.clone().addScaledVector(cochAxis, -0.017))
+    );
 
     const createFluidShader = (baseColor: THREE.Color, hotColor: THREE.Color, baseAlpha: number) =>
       new THREE.ShaderMaterial({
@@ -91,28 +99,28 @@ export class CochleaFluidModule {
           void main() {
             float u = clamp(vUv.x, 0.0, 1.0);
             float d1 = u - uPeakU;
-            float env1 = d1 <= 0.0 ? exp(-pow(d1 / 0.22, 2.0)) : exp(-pow(d1 / 0.06, 2.0));
+            float env1 = d1 <= 0.0 ? exp(-pow(d1 / 0.20, 2.0)) : exp(-pow(d1 / 0.055, 2.0));
             float d2 = u - uPeakU2;
-            float env2 = d2 <= 0.0 ? exp(-pow(d2 / 0.22, 2.0)) : exp(-pow(d2 / 0.06, 2.0));
+            float env2 = d2 <= 0.0 ? exp(-pow(d2 / 0.20, 2.0)) : exp(-pow(d2 / 0.055, 2.0));
             float nihlMask = mix(1.0, smoothstep(0.18, 0.42, u), uNihl);
             float env = max(env1, uDualActive * env2) * nihlMask;
 
-            float ripple = 0.5 + 0.5 * sin(u * 48.0 - uPhase * 2.2);
-            float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.6);
-            vec3 col = mix(uBaseColor, uHotColor, clamp(env * 0.85 + ripple * 0.30 * uActive, 0.0, 1.0));
-            float alpha = uBaseAlpha * (0.45 + 0.55 * fresnel) * (0.55 + 0.75 * env * ripple * uActive);
-            gl_FragColor = vec4(col, clamp(alpha, 0.04, 0.62));
+            float ripple = 0.5 + 0.5 * sin(u * 52.0 - uPhase * 2.2);
+            float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.7);
+            vec3 col = mix(uBaseColor, uHotColor, clamp(env * 0.88 + ripple * 0.25 * uActive, 0.0, 1.0));
+            float alpha = uBaseAlpha * (0.35 + 0.65 * fresnel) * (0.28 + 1.45 * env * ripple * uActive);
+            gl_FragColor = vec4(col, clamp(alpha, 0.015, 0.38));
           }
         `,
       });
 
-    this.perilymphMat = createFluidShader(new THREE.Color(0x0284c7), new THREE.Color(0x7dd3fc), 0.28);
-    const periGeo = new THREE.TubeGeometry(curve, 112, 0.032, 10, false);
+    this.perilymphMat = createFluidShader(new THREE.Color(0x0284c7), new THREE.Color(0x7dd3fc), 0.14);
+    const periGeo = new THREE.TubeGeometry(vestibuliCurve, 128, 0.013, 8, false);
     const periMesh = new THREE.Mesh(periGeo, this.perilymphMat);
     periMesh.renderOrder = 4;
 
-    this.endolymphMat = createFluidShader(new THREE.Color(0x14b8a6), new THREE.Color(0x99f6e4), 0.34);
-    const endoGeo = new THREE.TubeGeometry(curve, 112, 0.017, 8, false);
+    this.endolymphMat = createFluidShader(new THREE.Color(0x0ea5e9), new THREE.Color(0x99f6e4), 0.12);
+    const endoGeo = new THREE.TubeGeometry(tympaniCurve, 128, 0.010, 8, false);
     const endoMesh = new THREE.Mesh(endoGeo, this.endolymphMat);
     endoMesh.renderOrder = 5;
 
