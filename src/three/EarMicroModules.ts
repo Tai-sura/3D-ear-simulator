@@ -1,0 +1,1128 @@
+import * as THREE from 'three';
+import type { BalanceAxis } from '../data/guidedTourData';
+import type { EustachianPressureMode } from '../data/phase2Data';
+
+function markNoAO(root: THREE.Object3D): void {
+  root.userData.noAO = true;
+  root.traverse((obj) => {
+    obj.userData.noAO = true;
+  });
+}
+
+function disposeGroupResources(group: THREE.Object3D): void {
+  const geoms = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+      if (obj.geometry) geoms.add(obj.geometry);
+      if (Array.isArray(obj.material)) {
+        for (const m of obj.material) mats.add(m);
+      } else if (obj.material) {
+        mats.add(obj.material);
+      }
+    }
+  });
+  for (const g of geoms) g.dispose();
+  for (const m of mats) m.dispose();
+}
+
+// ============================================================================
+// 1. Cochlea Perilymph & Endolymph Translucent Fluid Ripples
+// ============================================================================
+export class CochleaFluidModule {
+  public readonly group = new THREE.Group();
+  private uniforms = {
+    uPhase: { value: 0 },
+    uPeakU: { value: 0.48 },
+    uPeakU2: { value: 0.72 },
+    uDualActive: { value: 0.0 },
+    uActive: { value: 1.0 },
+    uNihl: { value: 0.0 },
+  };
+  private perilymphMat: THREE.ShaderMaterial | null = null;
+  private endolymphMat: THREE.ShaderMaterial | null = null;
+
+  public build(curvePts: { pos: THREE.Vector3; u: number }[]): void {
+    if (curvePts.length < 4) return;
+    const curve = new THREE.CatmullRomCurve3(curvePts.map((p) => p.pos.clone()));
+
+    const createFluidShader = (baseColor: THREE.Color, hotColor: THREE.Color, baseAlpha: number) =>
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uPhase: this.uniforms.uPhase,
+          uPeakU: this.uniforms.uPeakU,
+          uPeakU2: this.uniforms.uPeakU2,
+          uDualActive: this.uniforms.uDualActive,
+          uActive: this.uniforms.uActive,
+          uNihl: this.uniforms.uNihl,
+          uBaseColor: { value: baseColor },
+          uHotColor: { value: hotColor },
+          uBaseAlpha: { value: baseAlpha },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vNormalView;
+          varying vec3 vViewPos;
+          void main() {
+            vUv = uv;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vViewPos = -mv.xyz;
+            vNormalView = normalize(normalMatrix * normal);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          uniform float uPhase;
+          uniform float uPeakU;
+          uniform float uPeakU2;
+          uniform float uDualActive;
+          uniform float uActive;
+          uniform float uNihl;
+          uniform vec3 uBaseColor;
+          uniform vec3 uHotColor;
+          uniform float uBaseAlpha;
+          varying vec2 vUv;
+          varying vec3 vNormalView;
+          varying vec3 vViewPos;
+          void main() {
+            float u = clamp(vUv.x, 0.0, 1.0);
+            float d1 = u - uPeakU;
+            float env1 = d1 <= 0.0 ? exp(-pow(d1 / 0.22, 2.0)) : exp(-pow(d1 / 0.06, 2.0));
+            float d2 = u - uPeakU2;
+            float env2 = d2 <= 0.0 ? exp(-pow(d2 / 0.22, 2.0)) : exp(-pow(d2 / 0.06, 2.0));
+            float nihlMask = mix(1.0, smoothstep(0.18, 0.42, u), uNihl);
+            float env = max(env1, uDualActive * env2) * nihlMask;
+
+            float ripple = 0.5 + 0.5 * sin(u * 48.0 - uPhase * 2.2);
+            float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.6);
+            vec3 col = mix(uBaseColor, uHotColor, clamp(env * 0.85 + ripple * 0.30 * uActive, 0.0, 1.0));
+            float alpha = uBaseAlpha * (0.45 + 0.55 * fresnel) * (0.55 + 0.75 * env * ripple * uActive);
+            gl_FragColor = vec4(col, clamp(alpha, 0.04, 0.62));
+          }
+        `,
+      });
+
+    this.perilymphMat = createFluidShader(new THREE.Color(0x0284c7), new THREE.Color(0x7dd3fc), 0.28);
+    const periGeo = new THREE.TubeGeometry(curve, 112, 0.032, 10, false);
+    const periMesh = new THREE.Mesh(periGeo, this.perilymphMat);
+    periMesh.renderOrder = 4;
+
+    this.endolymphMat = createFluidShader(new THREE.Color(0x14b8a6), new THREE.Color(0x99f6e4), 0.34);
+    const endoGeo = new THREE.TubeGeometry(curve, 112, 0.017, 8, false);
+    const endoMesh = new THREE.Mesh(endoGeo, this.endolymphMat);
+    endoMesh.renderOrder = 5;
+
+    this.group.add(periMesh, endoMesh);
+    markNoAO(this.group);
+  }
+
+  public update(
+    simTime: number,
+    peakU: number,
+    peakU2: number | null,
+    activeStrength: number,
+    nihl: boolean
+  ): void {
+    this.uniforms.uPhase.value = simTime;
+    this.uniforms.uPeakU.value = peakU;
+    this.uniforms.uPeakU2.value = peakU2 ?? peakU;
+    this.uniforms.uDualActive.value = peakU2 !== null ? 1.0 : 0.0;
+    this.uniforms.uActive.value = activeStrength;
+    this.uniforms.uNihl.value = nihl ? 1.0 : 0.0;
+  }
+
+  public dispose(): void {
+    disposeGroupResources(this.group);
+  }
+}
+
+// ============================================================================
+// 2. Semicircular Canals Endolymph Flow & 3-Axis Balance Demo (Exact Bone Arch Path)
+// ============================================================================
+interface CanalArchSpec {
+  axis: Exclude<BalanceAxis, 'none'>;
+  curve: THREE.CatmullRomCurve3;
+  archMidWorld: THREE.Vector3;
+  ringMesh: THREE.Mesh;
+  beads: THREE.InstancedMesh;
+}
+
+/** Trace an open 3D Catmull-Rom spline strictly along the actual bony arch lumen vertices. */
+function fitArchSplineFromMesh(mesh: THREE.Mesh): {
+  curve: THREE.CatmullRomCurve3;
+  archMidWorld: THREE.Vector3;
+} {
+  mesh.updateMatrixWorld(true);
+  const posAttr = mesh.geometry.getAttribute('position');
+  const pts: THREE.Vector3[] = [];
+  const center = new THREE.Vector3();
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    v.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)).applyMatrix4(mesh.matrixWorld);
+    pts.push(v.clone());
+    center.add(v);
+  }
+  center.divideScalar(Math.max(1, pts.length));
+
+  // 3x3 symmetric covariance to find arch plane orthonormal axes (e1, e2)
+  let m00 = 0, m01 = 0, m02 = 0, m11 = 0, m12 = 0, m22 = 0;
+  for (const p of pts) {
+    const dx = p.x - center.x;
+    const dy = p.y - center.y;
+    const dz = p.z - center.z;
+    m00 += dx * dx;
+    m01 += dx * dy;
+    m02 += dx * dz;
+    m11 += dy * dy;
+    m12 += dy * dz;
+    m22 += dz * dz;
+  }
+
+  const powerIter = (
+    a00: number, a01: number, a02: number, a11: number, a12: number, a22: number,
+    seed: THREE.Vector3
+  ): THREE.Vector3 => {
+    const vec = seed.clone().normalize();
+    for (let it = 0; it < 20; it++) {
+      const nx = a00 * vec.x + a01 * vec.y + a02 * vec.z;
+      const ny = a01 * vec.x + a11 * vec.y + a12 * vec.z;
+      const nz = a02 * vec.x + a12 * vec.y + a22 * vec.z;
+      vec.set(nx, ny, nz);
+      if (vec.lengthSq() < 1e-10) break;
+      vec.normalize();
+    }
+    return vec;
+  };
+
+  const e1 = powerIter(m00, m01, m02, m11, m12, m22, new THREE.Vector3(1, 0.3, 0.2));
+  const lam1 =
+    e1.x * (m00 * e1.x + m01 * e1.y + m02 * e1.z) +
+    e1.y * (m01 * e1.x + m11 * e1.y + m12 * e1.z) +
+    e1.z * (m02 * e1.x + m12 * e1.y + m22 * e1.z);
+  const b00 = m00 - lam1 * e1.x * e1.x;
+  const b01 = m01 - lam1 * e1.x * e1.y;
+  const b02 = m02 - lam1 * e1.x * e1.z;
+  const b11 = m11 - lam1 * e1.y * e1.y;
+  const b12 = m12 - lam1 * e1.y * e1.z;
+  const b22 = m22 - lam1 * e1.z * e1.z;
+  const seed2 = Math.abs(e1.y) < 0.8 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+  seed2.addScaledVector(e1, -seed2.dot(e1)).normalize();
+  const e2 = powerIter(b00, b01, b02, b11, b12, b22, seed2);
+  e2.addScaledVector(e1, -e2.dot(e1)).normalize();
+
+  // Bin vertices around centroid into 28 angular sectors to find the true bony arch centerline
+  const nBins = 28;
+  const binSums = Array.from({ length: nBins }, () => new THREE.Vector3());
+  const binCounts = new Int32Array(nBins);
+  for (const p of pts) {
+    const rel = p.clone().sub(center);
+    const u = rel.dot(e1);
+    const w = rel.dot(e2);
+    if (Math.hypot(u, w) < 0.04) continue;
+    let ang = Math.atan2(w, u);
+    if (ang < 0) ang += Math.PI * 2;
+    const b = Math.min(nBins - 1, Math.floor((ang / (Math.PI * 2)) * nBins));
+    binSums[b].add(p);
+    binCounts[b] += 1;
+  }
+
+  // Build ordered consecutive centroid points (skip empty/thin bins and connect longest gap-free arc)
+  const validFlags = Array.from({ length: nBins }, (_, b) => binCounts[b] >= 3);
+  let bestStart = 0;
+  let bestLen = 0;
+  for (let start = 0; start < nBins; start++) {
+    if (!validFlags[start]) continue;
+    let len = 0;
+    while (len < nBins && validFlags[(start + len) % nBins]) {
+      len++;
+    }
+    if (len > bestLen) {
+      bestLen = len;
+      bestStart = start;
+    }
+  }
+
+  const orderedPts: THREE.Vector3[] = [];
+  if (bestLen >= 5) {
+    for (let k = 0; k < bestLen; k++) {
+      const b = (bestStart + k) % nBins;
+      orderedPts.push(binSums[b].clone().divideScalar(binCounts[b]));
+    }
+  } else {
+    for (let b = 0; b < nBins; b++) {
+      if (binCounts[b] > 0) orderedPts.push(binSums[b].clone().divideScalar(binCounts[b]));
+    }
+  }
+
+  // Smooth outliers via 1 neighbor-average pass while pinning endpoints on bone
+  const smoothed = orderedPts.map((p, idx) => {
+    if (idx === 0 || idx === orderedPts.length - 1) return p.clone();
+    return orderedPts[idx - 1].clone().add(p).add(p).add(orderedPts[idx + 1]).multiplyScalar(0.25);
+  });
+
+  const isClosed = bestLen >= nBins - 1;
+  const curve = new THREE.CatmullRomCurve3(smoothed, isClosed);
+  const archMidWorld = curve.getPoint(0.5);
+  return { curve, archMidWorld };
+}
+
+export class BalanceFluidModule {
+  public readonly group = new THREE.Group();
+  private specs: CanalArchSpec[] = [];
+  private canalAnchors = new Map<string, THREE.Vector3>();
+  private vestBeams: THREE.InstancedMesh | null = null;
+  private vestStart = new THREE.Vector3(0.64, 0.16, 0.04);
+  private vestEnd = new THREE.Vector3(1.54, 0.16, 0.04);
+  private tmpObj = new THREE.Object3D();
+  private beadCount = 16;
+  private vestCount = 14;
+
+  public build(
+    canalMeshes: Partial<Record<Exclude<BalanceAxis, 'none'>, THREE.Mesh>>,
+    vestNerveMesh?: THREE.Mesh | null
+  ): void {
+    const colorMap: Record<Exclude<BalanceAxis, 'none'>, number> = {
+      pitch: 0x38bdf8,
+      yaw: 0x2dd4bf,
+      roll: 0xa78bfa,
+    };
+    const partIdMap: Record<Exclude<BalanceAxis, 'none'>, string> = {
+      pitch: 'Anterior_Semicircular_Canal',
+      yaw: 'Lateral_Semicircular_Canal',
+      roll: 'Posterior_Semicircular_Canal',
+    };
+
+    const beadGeo = new THREE.SphereGeometry(0.011, 10, 10);
+
+    (['pitch', 'yaw', 'roll'] as const).forEach((axis) => {
+      const m = canalMeshes[axis];
+      if (!m) return;
+      const fit = fitArchSplineFromMesh(m);
+      this.canalAnchors.set(partIdMap[axis], fit.archMidWorld.clone());
+
+      const ringGeo = new THREE.TubeGeometry(fit.curve, 40, 0.008, 8, false);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: colorMap[axis],
+        transparent: true,
+        opacity: 0.10,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.renderOrder = 6;
+
+      const beadMat = new THREE.MeshStandardMaterial({
+        color: colorMap[axis],
+        emissive: colorMap[axis],
+        emissiveIntensity: 0.95,
+        roughness: 0.22,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const beads = new THREE.InstancedMesh(beadGeo, beadMat, this.beadCount);
+      beads.renderOrder = 7;
+
+      this.group.add(ringMesh, beads);
+      this.specs.push({
+        axis,
+        curve: fit.curve,
+        archMidWorld: fit.archMidWorld,
+        ringMesh,
+        beads,
+      });
+    });
+
+    if (vestNerveMesh) {
+      const vb = new THREE.Box3().setFromObject(vestNerveMesh);
+      const vc = vb.getCenter(new THREE.Vector3());
+      this.vestStart.set(vb.min.x + 0.04, vc.y, vc.z);
+      this.vestEnd.set(vb.max.x - 0.04, vc.y, vc.z);
+    }
+
+    const vGeo = new THREE.SphereGeometry(0.025, 10, 10);
+    const vMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.4,
+      roughness: 0.2,
+      transparent: true,
+      opacity: 0.96,
+    });
+    this.vestBeams = new THREE.InstancedMesh(vGeo, vMat, this.vestCount);
+    this.vestBeams.renderOrder = 10;
+    this.group.add(this.vestBeams);
+    markNoAO(this.group);
+  }
+
+  public getCanalAnchorWorld(partId: string): THREE.Vector3 | undefined {
+    return this.canalAnchors.get(partId);
+  }
+
+  public update(simTime: number, balanceAxis: BalanceAxis, motionEnabled: boolean): void {
+    const activeColorHex: Record<Exclude<BalanceAxis, 'none'>, number> = {
+      pitch: 0x38bdf8,
+      yaw: 0x2dd4bf,
+      roll: 0xa78bfa,
+    };
+
+    for (const sp of this.specs) {
+      const isActive = balanceAxis === sp.axis;
+      const ringMat = sp.ringMesh.material as THREE.MeshBasicMaterial;
+      const beadMat = sp.beads.material as THREE.MeshStandardMaterial;
+      ringMat.opacity = isActive ? 0.22 : balanceAxis === 'none' ? 0.10 : 0.04;
+      beadMat.opacity = isActive ? 0.98 : balanceAxis === 'none' ? 0.35 : 0.10;
+      beadMat.emissiveIntensity = isActive ? 1.35 : 0.45;
+
+      const speed = isActive ? 0.24 : 0.05;
+      const flowShift = motionEnabled ? simTime * speed : 0.0;
+
+      for (let i = 0; i < this.beadCount; i++) {
+        const u = ((i / this.beadCount) + flowShift) % 1.0;
+        sp.curve.getPoint(u, this.tmpObj.position);
+        const taper = Math.sin(u * Math.PI);
+        const sc = (isActive ? 0.95 + 0.35 * taper : 0.55) * (0.4 + 0.6 * taper);
+        this.tmpObj.scale.setScalar(sc);
+        this.tmpObj.updateMatrix();
+        sp.beads.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      sp.beads.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this.vestBeams) {
+      const hasBalance = balanceAxis !== 'none';
+      this.vestBeams.visible = hasBalance;
+      if (hasBalance) {
+        const mat = this.vestBeams.material as THREE.MeshStandardMaterial;
+        mat.color.setHex(activeColorHex[balanceAxis]);
+        mat.emissive.setHex(activeColorHex[balanceAxis]);
+        for (let i = 0; i < this.vestCount; i++) {
+          const fiber = (i % 3) - 1;
+          const phase = ((motionEnabled ? simTime * 0.56 : 0.25) + i / this.vestCount) % 1.0;
+          this.tmpObj.position.set(
+            THREE.MathUtils.lerp(this.vestStart.x, this.vestEnd.x, phase),
+            this.vestStart.y + fiber * 0.022,
+            this.vestStart.z + fiber * 0.014
+          );
+          this.tmpObj.scale.setScalar(0.85 + 0.6 * Math.sin(phase * Math.PI));
+          this.tmpObj.updateMatrix();
+          this.vestBeams.setMatrixAt(i, this.tmpObj.matrix);
+        }
+        this.vestBeams.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+
+  public dispose(): void {
+    disposeGroupResources(this.group);
+  }
+}
+
+// ============================================================================
+// 3. Dedicated 3D Organ of Corti & Stereocilia Micro-Stage
+// ============================================================================
+export class CortiMicroStage {
+  public readonly group = new THREE.Group();
+  private basilarMesh: THREE.Mesh | null = null;
+  private basilarBaseY: Float32Array = new Float32Array(0);
+  private tectorialMesh: THREE.Mesh | null = null;
+  private cellBodies: THREE.InstancedMesh | null = null;
+  private cellNuclei: THREE.InstancedMesh | null = null;
+  private ciliaMesh: THREE.InstancedMesh | null = null;
+  private sparksMesh: THREE.InstancedMesh | null = null;
+
+  private readonly cols = 8;
+  private readonly rows = 4; // 1 IHC row + 3 OHC rows
+  private readonly ciliaPerCell = 7;
+  private readonly sparkCount = 36;
+  private cellAnchors: { x: number; z: number; row: number; col: number }[] = [];
+  private tmpObj = new THREE.Object3D();
+  private tmpColor = new THREE.Color();
+  private healthyCol = new THREE.Color(0xe2e8f0);
+  private hotCol = new THREE.Color(0x5eead4);
+  private nihlCol = new THREE.Color(0xef4444);
+
+  public build(): void {
+    this.group.position.set(-0.24, 0.14, 0.0);
+    this.group.visible = false;
+
+    // 1. Undulating Basilar Membrane floor
+    const bmGeo = new THREE.PlaneGeometry(2.55, 1.32, 52, 16);
+    bmGeo.rotateX(-Math.PI / 2);
+    const pos = bmGeo.getAttribute('position');
+    this.basilarBaseY = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      this.basilarBaseY[i] = pos.getY(i) - 0.34;
+      pos.setY(i, this.basilarBaseY[i]);
+    }
+    const bmMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0f766e,
+      emissive: 0x0d9488,
+      emissiveIntensity: 0.34,
+      roughness: 0.30,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.90,
+      side: THREE.DoubleSide,
+    });
+    this.basilarMesh = new THREE.Mesh(bmGeo, bmMat);
+    this.group.add(this.basilarMesh);
+
+    // 2. Sculpted organic Tectorial Membrane canopy seated directly on stereocilia tips (zero floating gap)
+    const tmShape = new THREE.Shape();
+    tmShape.moveTo(-1.22, -0.02);
+    tmShape.quadraticCurveTo(-0.45, 0.08, 0.45, 0.075);
+    tmShape.quadraticCurveTo(1.20, 0.05, 1.24, -0.015);
+    tmShape.quadraticCurveTo(1.18, -0.055, 0.45, -0.048);
+    tmShape.quadraticCurveTo(-0.45, -0.042, -1.22, -0.02);
+    const tmGeo = new THREE.ExtrudeGeometry(tmShape, {
+      depth: 1.12,
+      bevelEnabled: true,
+      bevelSize: 0.022,
+      bevelThickness: 0.022,
+      bevelSegments: 3,
+      curveSegments: 20,
+    });
+    tmGeo.translate(0, 0, -0.56);
+    const tmMat = new THREE.MeshPhysicalMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.22,
+      roughness: 0.14,
+      clearcoat: 0.90,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.tectorialMesh = new THREE.Mesh(tmGeo, tmMat);
+    this.tectorialMesh.position.set(0, 0.165, 0.02);
+    this.tectorialMesh.renderOrder = 6;
+    this.group.add(this.tectorialMesh);
+
+    // 3. 32 Sensory Hair Cells (8 columns x 4 rows) + glowing nuclei
+    const totalCells = this.cols * this.rows;
+    const bodyGeo = new THREE.CapsuleGeometry(0.054, 0.16, 6, 12);
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: 0x6366f1,
+      emissive: 0x312e81,
+      emissiveIntensity: 0.36,
+      roughness: 0.26,
+      clearcoat: 0.55,
+      transparent: true,
+      opacity: 0.90,
+    });
+    this.cellBodies = new THREE.InstancedMesh(bodyGeo, bodyMat, totalCells);
+
+    const nucGeo = new THREE.SphereGeometry(0.028, 10, 10);
+    const nucMat = new THREE.MeshBasicMaterial({
+      color: 0xc4b5fd,
+      transparent: true,
+      opacity: 0.92,
+    });
+    this.cellNuclei = new THREE.InstancedMesh(nucGeo, nucMat, totalCells);
+
+    const rowZ = [-0.40, 0.02, 0.21, 0.40];
+    for (let c = 0; c < this.cols; c++) {
+      const x = THREE.MathUtils.lerp(-0.92, 0.92, c / (this.cols - 1));
+      for (let r = 0; r < this.rows; r++) {
+        this.cellAnchors.push({ x, z: rowZ[r], row: r, col: c });
+      }
+    }
+
+    // 4. 224 individual 3D Stereocilia filaments extending cleanly into Tectorial Membrane underside
+    const totalCilia = totalCells * this.ciliaPerCell;
+    const cilGeo = new THREE.CylinderGeometry(0.006, 0.009, 0.21, 7);
+    cilGeo.translate(0, 0.105, 0);
+    const cilMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      emissive: 0x2dd4bf,
+      emissiveIntensity: 0.42,
+      roughness: 0.22,
+      metalness: 0.08,
+    });
+    this.ciliaMesh = new THREE.InstancedMesh(cilGeo, cilMat, totalCilia);
+
+    // 5. 6 Bright Golden Auditory Nerve fibers + synaptic base glow strictly BELOW Basilar Membrane
+    for (let f = 0; f < 6; f++) {
+      const fz = THREE.MathUtils.lerp(-0.38, 0.38, f / 5);
+      const pts = [
+        new THREE.Vector3(-0.92, -0.42, fz),
+        new THREE.Vector3(-0.12, -0.49, fz * 0.72),
+        new THREE.Vector3(0.72, -0.53, fz * 0.35),
+        new THREE.Vector3(1.32, -0.55, fz * 0.14),
+      ];
+      const fCurve = new THREE.CatmullRomCurve3(pts);
+      const fGeo = new THREE.TubeGeometry(fCurve, 28, 0.021, 8, false);
+      const fMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.95,
+        roughness: 0.28,
+      });
+      this.group.add(new THREE.Mesh(fGeo, fMat));
+    }
+
+    const spGeo = new THREE.SphereGeometry(0.028, 10, 10);
+    const spMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.sparksMesh = new THREE.InstancedMesh(spGeo, spMat, this.sparkCount);
+    this.sparksMesh.renderOrder = 9;
+
+    this.group.add(this.cellBodies, this.cellNuclei, this.ciliaMesh, this.sparksMesh);
+    markNoAO(this.group);
+  }
+
+  public update(
+    simTime: number,
+    frequencyHz: number,
+    dbAmp: number,
+    driveScale: number,
+    nihl: boolean,
+    motionEnabled: boolean
+  ): void {
+    if (!this.group.visible) return;
+    const isHighNihl = nihl && frequencyHz >= 2500;
+    const waveAmp = (isHighNihl ? 0.025 : 0.088) * dbAmp * driveScale;
+    const phase = motionEnabled ? simTime * 1.35 : 0.4;
+
+    if (this.basilarMesh) {
+      const pos = this.basilarMesh.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const yOff = Math.sin(x * 3.1 - phase) * waveAmp;
+        pos.setY(i, this.basilarBaseY[i] + yOff);
+      }
+      pos.needsUpdate = true;
+      this.basilarMesh.geometry.computeVertexNormals();
+    }
+
+    const globalShear = Math.sin(phase) * (isHighNihl ? 0.14 : 0.44) * Math.min(1.25, dbAmp * driveScale);
+    if (this.tectorialMesh) {
+      this.tectorialMesh.position.x = globalShear * 0.15;
+      this.tectorialMesh.position.y = 0.165 + Math.cos(phase) * waveAmp * 0.20;
+    }
+
+    if (this.cellBodies && this.cellNuclei && this.ciliaMesh) {
+      let cilIdx = 0;
+      for (let idx = 0; idx < this.cellAnchors.length; idx++) {
+        const c = this.cellAnchors[idx];
+        const cellWave = Math.sin(c.x * 3.1 - phase);
+        const cellY = -0.17 + cellWave * waveAmp * 0.85;
+
+        this.tmpObj.position.set(c.x, cellY, c.z);
+        this.tmpObj.rotation.set(0, 0, cellWave * 0.06);
+        this.tmpObj.scale.setScalar(isHighNihl && c.col < 4 ? 0.88 : 1.0);
+        this.tmpObj.updateMatrix();
+        this.cellBodies.setMatrixAt(idx, this.tmpObj.matrix);
+
+        this.tmpObj.position.set(c.x, cellY - 0.03, c.z + 0.02);
+        this.tmpObj.scale.setScalar(0.95 + 0.15 * Math.max(0, cellWave));
+        this.tmpObj.updateMatrix();
+        this.cellNuclei.setMatrixAt(idx, this.tmpObj.matrix);
+
+        const cellBroken = isHighNihl && c.col < 4;
+        for (let k = 0; k < this.ciliaPerCell; k++) {
+          const frac = k / (this.ciliaPerCell - 1);
+          const offX = (frac - 0.5) * 0.056;
+          const offZ = Math.abs(frac - 0.5) * 0.04 - 0.02;
+          const heightScale = (0.68 + 0.52 * frac) * (cellBroken ? 0.54 : 1.0);
+          const shearRot = cellBroken
+            ? 0.65 * Math.sin(k * 2.3 + c.col)
+            : (Math.sin(c.x * 3.1 - phase + 0.25) * 0.48 * dbAmp * driveScale);
+
+          this.tmpObj.position.set(c.x + offX, cellY + 0.11, c.z + offZ);
+          this.tmpObj.rotation.set(cellBroken ? 0.32 * Math.cos(k) : 0, 0, -shearRot);
+          this.tmpObj.scale.set(1, heightScale, 1);
+          this.tmpObj.updateMatrix();
+          this.ciliaMesh.setMatrixAt(cilIdx, this.tmpObj.matrix);
+
+          if (cellBroken) {
+            this.tmpColor.copy(this.nihlCol);
+          } else {
+            const exc = Math.max(0, Math.abs(Math.sin(c.x * 3.1 - phase)) * dbAmp);
+            this.tmpColor.copy(this.healthyCol).lerp(this.hotCol, Math.min(1, exc));
+          }
+          this.ciliaMesh.setColorAt(cilIdx, this.tmpColor);
+          cilIdx++;
+        }
+      }
+      this.cellBodies.instanceMatrix.needsUpdate = true;
+      this.cellNuclei.instanceMatrix.needsUpdate = true;
+      this.ciliaMesh.instanceMatrix.needsUpdate = true;
+      if (this.ciliaMesh.instanceColor) this.ciliaMesh.instanceColor.needsUpdate = true;
+    }
+
+    if (this.sparksMesh) {
+      const rate = (isHighNihl ? 0.18 : 1.0) * driveScale * Math.max(0.25, dbAmp);
+      for (let i = 0; i < this.sparkCount; i++) {
+        const fiber = i % 6;
+        const fz = THREE.MathUtils.lerp(-0.38, 0.38, fiber / 5);
+        const p = ((motionEnabled ? simTime * (0.42 + 0.22 * rate) : 0.22) + i / this.sparkCount) % 1.0;
+        const px = THREE.MathUtils.lerp(-0.88, 1.32, p);
+        // Strictly beneath hair cell synaptic bases (-0.28 -> -0.55 along nerve bundle)
+        const py = THREE.MathUtils.lerp(-0.42, -0.55, p) + (p < 0.14 ? (1 - p / 0.14) * 0.11 : 0);
+        const pz = fz * THREE.MathUtils.lerp(1.0, 0.14, p);
+        this.tmpObj.position.set(px, py, pz);
+        this.tmpObj.scale.setScalar((0.35 + 0.65 * Math.sin(p * Math.PI)) * (0.78 + 0.65 * rate));
+        this.tmpObj.updateMatrix();
+        this.sparksMesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      this.sparksMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  public dispose(): void {
+    disposeGroupResources(this.group);
+  }
+}
+
+// ============================================================================
+// 4. Translucent 3D Head Silhouette + Smooth Gyri Brain, Brainstem & Temporal Lobe
+// ============================================================================
+export class BrainCortexModule {
+  public readonly group = new THREE.Group();
+  private temporalMat: THREE.MeshPhysicalMaterial | null = null;
+  private temporalHalo: THREE.Mesh | null = null;
+  private ascendingBeads: THREE.InstancedMesh | null = null;
+  private beadCurves: THREE.CatmullRomCurve3[] = [];
+  private tmpObj = new THREE.Object3D();
+
+  public build(audNerveEndW: THREE.Vector3): void {
+    this.group.position.set(audNerveEndW.x + 0.34, audNerveEndW.y + 0.14, audNerveEndW.z - 0.04);
+    this.group.visible = false;
+
+    // 1. Sculpted Lateral Cranial Silhouette (craniofacial contour instead of plain sphere)
+    const headGeo = new THREE.SphereGeometry(0.42, 36, 28);
+    const hPos = headGeo.getAttribute('position');
+    const hv = new THREE.Vector3();
+    for (let i = 0; i < hPos.count; i++) {
+      hv.set(hPos.getX(i), hPos.getY(i), hPos.getZ(i));
+      const yn = hv.y / 0.42;
+      // Cranium widens superiorly, tapers subtly inferiorly toward lower jaw/occiput
+      const jawTaper = yn < 0 ? 1.0 + yn * 0.22 : 1.0 + Math.sin(yn * Math.PI * 0.7) * 0.08;
+      hv.x *= 1.12 * jawTaper;
+      hv.y *= 1.24;
+      hv.z *= 0.86 * jawTaper;
+      if (yn < -0.25 && hv.x > 0) hv.y -= 0.04 * (hv.x / 0.42);
+      hPos.setXYZ(i, hv.x, hv.y, hv.z);
+    }
+    headGeo.computeVertexNormals();
+    const headMat = new THREE.MeshPhysicalMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.18,
+      roughness: 0.20,
+      transparent: true,
+      opacity: 0.13,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    });
+    const headShell = new THREE.Mesh(headGeo, headMat);
+    headShell.position.set(0.08, 0.02, 0.02);
+    headShell.renderOrder = 10;
+
+    // 2. Smooth High-Res Gyri/Sulci Cerebrum with vertex-colored sulcus crevice shading
+    const brainGeo = new THREE.SphereGeometry(0.28, 48, 36);
+    const bPos = brainGeo.getAttribute('position');
+    const bColors = new Float32Array(bPos.count * 3);
+    const colSulcus = new THREE.Color(0x9a5b58);
+    const colGyrus = new THREE.Color(0xf0c4b6);
+    const cTmp = new THREE.Color();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < bPos.count; i++) {
+      v.set(bPos.getX(i), bPos.getY(i), bPos.getZ(i));
+      const wave =
+        Math.sin(v.x * 22.0 + v.z * 9.0) * Math.cos(v.y * 20.0) * 0.68 +
+        Math.cos(v.z * 28.0 - v.y * 16.0) * 0.35;
+      const gyri = 1.0 + 0.068 * Math.sin(v.x * 22.0 + v.z * 9.0) * Math.cos(v.y * 20.0) + 0.035 * Math.cos(v.z * 28.0 - v.y * 16.0);
+      v.multiplyScalar(gyri);
+      v.x *= 1.20;
+      v.y *= 0.90;
+      v.z *= 0.86;
+      bPos.setXYZ(i, v.x, v.y, v.z);
+      const tCol = THREE.MathUtils.clamp(wave * 0.5 + 0.5, 0, 1);
+      cTmp.copy(colSulcus).lerp(colGyrus, tCol);
+      bColors[i * 3] = cTmp.r;
+      bColors[i * 3 + 1] = cTmp.g;
+      bColors[i * 3 + 2] = cTmp.b;
+    }
+    brainGeo.setAttribute('color', new THREE.BufferAttribute(bColors, 3));
+    brainGeo.computeVertexNormals();
+    const brainMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      emissive: 0x7c2d12,
+      emissiveIntensity: 0.06,
+      roughness: 0.36,
+      clearcoat: 0.32,
+      transparent: true,
+      opacity: 0.84,
+    });
+    const cerebrum = new THREE.Mesh(brainGeo, brainMat);
+    cerebrum.position.set(0.08, 0.14, 0.02);
+
+    // 3. Cerebellum tucked posteriorly/inferiorly
+    const cerebGeo = new THREE.SphereGeometry(0.108, 24, 18);
+    cerebGeo.scale(1.14, 0.80, 0.90);
+    const cerebMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe6b5a5,
+      emissive: 0x7c2d12,
+      emissiveIntensity: 0.06,
+      roughness: 0.38,
+      transparent: true,
+      opacity: 0.80,
+    });
+    const cereb = new THREE.Mesh(cerebGeo, cerebMat);
+    cereb.position.set(0.18, -0.07, -0.10);
+
+    // 4. Smooth Brainstem curve connecting directly from Auditory_Nerve exit into thalamus/cortex
+    const stemCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.34, -0.14, 0.04),
+      new THREE.Vector3(-0.14, -0.14, 0.03),
+      new THREE.Vector3(0.02, -0.02, 0.02),
+      new THREE.Vector3(0.05, 0.12, 0.08),
+    ]);
+    const stemGeo = new THREE.TubeGeometry(stemCurve, 28, 0.044, 14, false);
+    const stemMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf1d5c8,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.12,
+      roughness: 0.36,
+      transparent: true,
+      opacity: 0.82,
+    });
+    const brainstem = new THREE.Mesh(stemGeo, stemMat);
+
+    // 5. Molded Gyri Temporal Lobe (Auditory Cortex) with crisp sulcus shading
+    const tempGeo = new THREE.SphereGeometry(0.115, 28, 22);
+    const tPos = tempGeo.getAttribute('position');
+    const tColors = new Float32Array(tPos.count * 3);
+    const tSulcus = new THREE.Color(0xb45309);
+    const tGyrus = new THREE.Color(0xfde68a);
+    for (let i = 0; i < tPos.count; i++) {
+      v.set(tPos.getX(i), tPos.getY(i), tPos.getZ(i));
+      const tWave = Math.sin(v.x * 24.0 + v.z * 10.0) * Math.cos(v.y * 22.0);
+      const fold = 1.0 + 0.055 * tWave;
+      v.multiplyScalar(fold);
+      v.x *= 1.32;
+      v.y *= 0.72;
+      v.z *= 0.65;
+      tPos.setXYZ(i, v.x, v.y, v.z);
+      cTmp.copy(tSulcus).lerp(tGyrus, THREE.MathUtils.clamp(tWave * 0.5 + 0.5, 0, 1));
+      tColors[i * 3] = cTmp.r;
+      tColors[i * 3 + 1] = cTmp.g;
+      tColors[i * 3 + 2] = cTmp.b;
+    }
+    tempGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
+    tempGeo.computeVertexNormals();
+    this.temporalMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.42,
+      roughness: 0.28,
+      clearcoat: 0.45,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const tempLobe = new THREE.Mesh(tempGeo, this.temporalMat);
+    tempLobe.position.set(0.05, 0.08, 0.195);
+
+    const haloGeo = new THREE.SphereGeometry(0.155, 20, 16);
+    haloGeo.scale(1.36, 0.82, 0.72);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.20,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.temporalHalo = new THREE.Mesh(haloGeo, haloMat);
+    this.temporalHalo.position.copy(tempLobe.position);
+    this.temporalHalo.renderOrder = 11;
+
+    // 6. 14 ascending golden electrical impulse beads along brainstem -> temporal lobe auditory cortex
+    this.beadCurves = [
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.34, -0.14, 0.04),
+        new THREE.Vector3(-0.12, -0.11, 0.07),
+        new THREE.Vector3(0.01, 0.01, 0.14),
+        new THREE.Vector3(0.05, 0.08, 0.195),
+      ]),
+    ];
+    const bGeo = new THREE.SphereGeometry(0.017, 10, 10);
+    const bMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.ascendingBeads = new THREE.InstancedMesh(bGeo, bMat, 14);
+    this.ascendingBeads.renderOrder = 12;
+
+    this.group.add(headShell, cerebrum, cereb, brainstem, tempLobe, this.temporalHalo, this.ascendingBeads);
+    markNoAO(this.group);
+  }
+
+  public update(simTime: number, pulseStrength: number, hotPulse: boolean, motionEnabled: boolean): void {
+    if (!this.group.visible) return;
+    const boost = hotPulse ? 1.55 : 1.0;
+    const osc = 0.82 + 0.18 * Math.sin(simTime * 1.4);
+
+    if (this.temporalMat) {
+      this.temporalMat.emissiveIntensity = THREE.MathUtils.clamp((0.28 + 0.32 * pulseStrength) * boost * osc, 0.18, 0.95);
+    }
+    if (this.temporalHalo) {
+      this.temporalHalo.scale.set(
+        1.36 * (1.0 + 0.14 * Math.sin(simTime * 1.1) * boost),
+        0.82 * (1.0 + 0.14 * Math.sin(simTime * 1.1) * boost),
+        0.72
+      );
+      (this.temporalHalo.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.clamp(
+        0.14 + 0.24 * pulseStrength * boost,
+        0.08,
+        0.46
+      );
+    }
+    if (this.ascendingBeads && this.beadCurves[0]) {
+      const curve = this.beadCurves[0];
+      for (let i = 0; i < 14; i++) {
+        const u = ((motionEnabled ? simTime * (0.36 + 0.16 * pulseStrength) : 0.25) + i / 14) % 1.0;
+        curve.getPoint(u, this.tmpObj.position);
+        this.tmpObj.scale.setScalar(Math.sin(u * Math.PI) * (0.75 + 0.55 * pulseStrength * boost));
+        this.tmpObj.updateMatrix();
+        this.ascendingBeads.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      this.ascendingBeads.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  public dispose(): void {
+    disposeGroupResources(this.group);
+  }
+}
+
+// ============================================================================
+// 5. Middle Ear Suspensory Ligaments + Eustachian Dual-Chamber Pressure Airflow
+// ============================================================================
+export class MiddleEarDynamicsModule {
+  public readonly ligamentGroup = new THREE.Group();
+  public readonly eustachianGroup = new THREE.Group();
+
+  private outerAirBeads: THREE.InstancedMesh | null = null;
+  private middleAirBeads: THREE.InstancedMesh | null = null;
+  private tubeFlowBeads: THREE.InstancedMesh | null = null;
+  private isthmusRing: THREE.Mesh | null = null;
+  private tubeCurve: THREE.CatmullRomCurve3 | null = null;
+
+  private outerAnchor = new THREE.Vector3(-0.08, -0.04, -0.14);
+  private middleAnchor = new THREE.Vector3(0.32, 0.04, -0.14);
+  private outerOffsets: THREE.Vector3[] = [];
+  private middleOffsets: THREE.Vector3[] = [];
+  private tmpObj = new THREE.Object3D();
+  private colHigh = new THREE.Color(0xfb923c);
+  private colLow = new THREE.Color(0x38bdf8);
+  private colEq = new THREE.Color(0x5eead4);
+
+  public build(
+    malleusBox: THREE.Box3 | null,
+    incusBox: THREE.Box3 | null,
+    eardrumBox: THREE.Box3 | null,
+    eustBox: THREE.Box3 | null
+  ): void {
+    // A. Organic Translucent Fibrous Suspensory Ligaments seated inside ossicles & temporal roof
+    const addStrand = (pA: THREE.Vector3, pB: THREE.Vector3, radius: number) => {
+      const dir = pB.clone().sub(pA);
+      const len = dir.length();
+      if (len < 0.02) return;
+      const geo = new THREE.CylinderGeometry(radius * 1.35, radius, len, 8);
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: 0xf1e8dc,
+        roughness: 0.42,
+        clearcoat: 0.3,
+        transparent: true,
+        opacity: 0.62,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(pA).lerp(pB, 0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      this.ligamentGroup.add(mesh);
+    };
+
+    if (malleusBox) {
+      const mc = malleusBox.getCenter(new THREE.Vector3());
+      const malAnchor = new THREE.Vector3(mc.x, malleusBox.max.y - 0.06, mc.z);
+      addStrand(malAnchor, malAnchor.clone().add(new THREE.Vector3(-0.02, 0.14, -0.02)), 0.0045);
+      addStrand(malAnchor, malAnchor.clone().add(new THREE.Vector3(-0.10, 0.05, 0.03)), 0.0040);
+    }
+    if (incusBox) {
+      const ic = incusBox.getCenter(new THREE.Vector3());
+      const incAnchor = new THREE.Vector3(ic.x + 0.02, incusBox.max.y - 0.08, ic.z - 0.04);
+      addStrand(incAnchor, incAnchor.clone().add(new THREE.Vector3(0.05, 0.08, -0.10)), 0.0045);
+    }
+    markNoAO(this.ligamentGroup);
+
+    // B. Shaded 3D Spherical Air Molecules + Half-Arch Constriction Collar
+    if (eardrumBox) {
+      const dc = eardrumBox.getCenter(new THREE.Vector3());
+      this.outerAnchor.set(eardrumBox.min.x - 0.18, dc.y - 0.01, dc.z);
+      this.middleAnchor.set(eardrumBox.max.x + 0.14, dc.y - 0.02, dc.z);
+    }
+    const airGeo = new THREE.SphereGeometry(0.011, 10, 10);
+    const makeAirInstanced = (count: number) =>
+      new THREE.InstancedMesh(
+        airGeo,
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.65,
+          roughness: 0.24,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.90,
+        }),
+        count
+      );
+
+    for (let i = 0; i < 36; i++) {
+      const a = i * 2.39996;
+      const r = 0.028 + 0.085 * ((i % 7) / 6);
+      this.outerOffsets.push(new THREE.Vector3((Math.sin(i * 1.7) - 0.1) * 0.11, Math.cos(a) * r, Math.sin(a) * r * 0.78));
+      this.middleOffsets.push(new THREE.Vector3(Math.cos(i * 1.9) * 0.09, Math.sin(a) * r * 0.85, Math.cos(a) * r * 0.68));
+    }
+
+    this.outerAirBeads = makeAirInstanced(36);
+    this.middleAirBeads = makeAirInstanced(36);
+    this.tubeFlowBeads = makeAirInstanced(24);
+    this.outerAirBeads.renderOrder = 8;
+    this.middleAirBeads.renderOrder = 8;
+    this.tubeFlowBeads.renderOrder = 9;
+
+    const eStart = eustBox
+      ? new THREE.Vector3(eustBox.min.x + 0.06, eustBox.max.y - 0.04, (eustBox.min.z + eustBox.max.z) * 0.5)
+      : new THREE.Vector3(0.24, -0.25, -0.22);
+    const eEnd = eustBox
+      ? new THREE.Vector3(eustBox.max.x - 0.06, eustBox.min.y + 0.04, (eustBox.min.z + eustBox.max.z) * 0.5)
+      : new THREE.Vector3(1.30, -1.38, -0.22);
+    const eMid = eStart.clone().lerp(eEnd, 0.48);
+    this.tubeCurve = new THREE.CatmullRomCurve3([eStart, eMid, eEnd]);
+
+    // Half-arc collar hugging posterior trough in cutaway so it never floats into empty space
+    const ringGeo = new THREE.TorusGeometry(0.072, 0.011, 10, 20, Math.PI);
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 0.9,
+      roughness: 0.28,
+      transparent: true,
+      opacity: 0.90,
+    });
+    this.isthmusRing = new THREE.Mesh(ringGeo, ringMat);
+    const isthPt = this.tubeCurve.getPoint(0.28);
+    const isthTan = this.tubeCurve.getTangent(0.28).normalize();
+    this.isthmusRing.position.copy(isthPt);
+    this.isthmusRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), isthTan);
+    this.isthmusRing.rotateZ(Math.PI * 0.5);
+    this.isthmusRing.renderOrder = 10;
+
+    this.eustachianGroup.add(this.outerAirBeads, this.middleAirBeads, this.tubeFlowBeads, this.isthmusRing);
+    this.eustachianGroup.visible = false;
+    markNoAO(this.eustachianGroup);
+  }
+
+  public update(simTime: number, mode: EustachianPressureMode, motionEnabled: boolean): void {
+    if (!this.eustachianGroup.visible) return;
+    const t = motionEnabled ? simTime : 0;
+
+    const outerCol = mode === 'ascentOutward' ? this.colLow : mode === 'fluDescentInward' ? this.colHigh : this.colEq;
+    const midCol = mode === 'ascentOutward' ? this.colHigh : mode === 'fluDescentInward' ? this.colLow : this.colEq;
+
+    const updateChamber = (mesh: THREE.InstancedMesh | null, anchor: THREE.Vector3, offsets: THREE.Vector3[], col: THREE.Color, highP: boolean) => {
+      if (!mesh) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.color.copy(col);
+      mat.emissive.copy(col);
+      const jitter = highP ? 0.020 : 0.009;
+      const spread = highP ? 0.72 : 1.12;
+      for (let i = 0; i < offsets.length; i++) {
+        const o = offsets[i];
+        this.tmpObj.position.set(
+          anchor.x + o.x * spread + Math.sin(t * 2.2 + i) * jitter,
+          anchor.y + o.y * spread + Math.cos(t * 2.6 + i * 1.3) * jitter,
+          anchor.z + o.z * spread + Math.sin(t * 1.9 + i * 0.7) * jitter
+        );
+        this.tmpObj.scale.setScalar(highP ? 1.05 : 0.70);
+        this.tmpObj.updateMatrix();
+        mesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+
+    updateChamber(this.outerAirBeads, this.outerAnchor, this.outerOffsets, outerCol, mode === 'fluDescentInward');
+    updateChamber(this.middleAirBeads, this.middleAnchor, this.middleOffsets, midCol, mode === 'ascentOutward');
+
+    if (this.tubeFlowBeads && this.tubeCurve) {
+      const flowMat = this.tubeFlowBeads.material as THREE.MeshStandardMaterial;
+      if (mode === 'equalized') {
+        flowMat.color.copy(this.colEq);
+        flowMat.emissive.copy(this.colEq);
+        flowMat.opacity = 0.94;
+        for (let i = 0; i < 24; i++) {
+          const p = ((t * 0.28) + i / 24) % 1.0;
+          this.tubeCurve.getPoint(p, this.tmpObj.position);
+          const ang = i * 1.8;
+          this.tmpObj.position.y += Math.sin(ang + t) * 0.018;
+          this.tmpObj.position.z += Math.cos(ang + t) * 0.018;
+          this.tmpObj.scale.setScalar(Math.sin(p * Math.PI) * 1.05);
+          this.tmpObj.updateMatrix();
+          this.tubeFlowBeads.setMatrixAt(i, this.tmpObj.matrix);
+        }
+      } else {
+        flowMat.color.setHex(0xfbbf24);
+        flowMat.emissive.setHex(0xfbbf24);
+        flowMat.opacity = 0.85;
+        for (let i = 0; i < 24; i++) {
+          const uBase = (i / 24) * 0.24;
+          const u = uBase + 0.025 * Math.sin(t * 1.8 + i);
+          this.tubeCurve.getPoint(THREE.MathUtils.clamp(u, 0.02, 0.26), this.tmpObj.position);
+          this.tmpObj.position.y += Math.sin(i * 2.1) * 0.018;
+          this.tmpObj.scale.setScalar(0.82);
+          this.tmpObj.updateMatrix();
+          this.tubeFlowBeads.setMatrixAt(i, this.tmpObj.matrix);
+        }
+      }
+      this.tubeFlowBeads.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this.isthmusRing) {
+      const rMat = this.isthmusRing.material as THREE.MeshStandardMaterial;
+      if (mode === 'equalized') {
+        rMat.color.setHex(0x2dd4bf);
+        rMat.emissive.setHex(0x2dd4bf);
+        rMat.opacity = 0.65;
+        this.isthmusRing.scale.setScalar(1.36 + 0.12 * Math.sin(t * 2.0));
+      } else {
+        rMat.color.setHex(0xef4444);
+        rMat.emissive.setHex(0xef4444);
+        rMat.opacity = 0.85 + 0.15 * Math.sin(t * 3.0);
+        this.isthmusRing.scale.setScalar(0.84);
+      }
+    }
+  }
+
+  public dispose(): void {
+    disposeGroupResources(this.ligamentGroup);
+    disposeGroupResources(this.eustachianGroup);
+  }
+}

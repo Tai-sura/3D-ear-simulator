@@ -16,7 +16,9 @@ interface CochleaPitchPanelProps {
   motionEnabled: boolean;
   audioEnabled: boolean;
   crystalCochlea?: boolean;
+  microView?: 'ear' | 'corti';
   onToggleCrystalCochlea?: () => void;
+  onToggleMicroView?: () => void;
   onChangeFrequency: (hz: number) => void;
   onChangeSecondFrequency: (hz: number | null) => void;
   onToggleAudio: () => void;
@@ -37,7 +39,9 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
   motionEnabled,
   audioEnabled,
   crystalCochlea = true,
+  microView = 'ear',
   onToggleCrystalCochlea,
+  onToggleMicroView,
   onChangeFrequency,
   onChangeSecondFrequency,
   onToggleAudio,
@@ -117,6 +121,28 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+          {onToggleMicroView && (
+            <button
+              onClick={onToggleMicroView}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '4px 8px',
+                borderRadius: '6px',
+                fontSize: '11px',
+                fontWeight: microView === 'corti' ? 700 : 500,
+                cursor: 'pointer',
+                color: microView === 'corti' ? '#060a12' : '#5eead4',
+                background: microView === 'corti' ? '#2dd4bf' : 'rgba(15, 23, 42, 0.75)',
+                border: `1px solid ${microView === 'corti' ? '#2dd4bf' : 'rgba(45, 212, 191, 0.45)'}`,
+              }}
+            >
+              <Microscope size={12} />
+              <span>{lang === 'zh' ? '3D 毛細胞微觀' : '3D Hair Cells'}</span>
+            </button>
+          )}
+
           {onToggleCrystalCochlea && (
             <button
               onClick={onToggleCrystalCochlea}

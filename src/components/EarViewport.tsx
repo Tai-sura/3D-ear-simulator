@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EAR_PARTS, EarPartId, Language, ViewMode, CameraPresetId } from '../data/earAnatomy';
-import { AppTabId, PathologyId } from '../data/phase2Data';
+import type { BalanceAxis } from '../data/guidedTourData';
+import { AppTabId, EustachianPressureMode, PathologyId } from '../data/phase2Data';
 import {
   CochleaAnchor,
   EarSceneManager,
@@ -30,6 +31,12 @@ interface EarViewportProps {
   showPhysicsOverlay?: boolean;
   crystalCochlea?: boolean;
   exaggeratedMotion?: boolean;
+  microView?: 'ear' | 'corti';
+  balanceAxis?: BalanceAxis;
+  eustachianMode?: EustachianPressureMode;
+  spotlightParts?: EarPartId[] | null;
+  regionGlow?: 'outer' | 'middle' | 'inner' | null;
+  brainOverlayForced?: boolean;
   labelsVisible: boolean;
   hiddenParts?: Set<EarPartId>;
   isolatedPart?: EarPartId | null;
@@ -42,6 +49,8 @@ interface EarViewportProps {
   onHoverPart: (id: EarPartId | null) => void;
   onStats: (stats: SceneStats) => void;
   onPulseUpdate?: (state: SinglePulseState) => void;
+  onBackToFullEar?: () => void;
+  onUserCameraInterrupt?: () => void;
   sceneRef: React.MutableRefObject<EarSceneManager | null>;
 }
 
@@ -128,7 +137,7 @@ function deconflictLabels(
     const only = visible[0];
     const isTop = TOP_ARC_IDS.has(only.id) || only.y < height * 0.45;
     const lx = Math.min(Math.max(only.x + (only.x < width * 0.4 ? -48 : 48), 80), width - rightSafeMargin);
-    const ly = isTop ? Math.max(76, only.y - 54) : Math.min(height - 98, only.y + 54);
+    const ly = isTop ? Math.max(76, only.y - 54) : Math.min(height - 122, only.y + 54);
     return [{ ...only, labelX: lx, labelY: ly, elbowX: only.x, elbowY: ly }];
   }
 
@@ -145,8 +154,8 @@ function deconflictLabels(
 
   const minX = 72;
   const maxX = Math.max(minX + 120, width - rightSafeMargin - 12);
-  spreadRowHorizontally(topItems, minX, maxX, 94, 78, height - 106, true);
-  spreadRowHorizontally(botItems, minX, maxX, 102, 78, height - 104, false);
+  spreadRowHorizontally(topItems, minX, maxX, 94, 78, height - 124, true);
+  spreadRowHorizontally(botItems, minX, maxX, 102, 78, height - 126, false);
 
   return [...topItems, ...botItems];
 }
@@ -172,6 +181,12 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   showPhysicsOverlay = true,
   crystalCochlea = true,
   exaggeratedMotion = true,
+  microView = 'ear',
+  balanceAxis = 'none',
+  eustachianMode = 'ascentOutward',
+  spotlightParts = null,
+  regionGlow = null,
+  brainOverlayForced = false,
   labelsVisible,
   hiddenParts,
   isolatedPart = null,
@@ -184,11 +199,15 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   onHoverPart,
   onStats,
   onPulseUpdate,
+  onBackToFullEar,
+  onUserCameraInterrupt,
   sceneRef,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const onPulseRef = useRef(onPulseUpdate);
   onPulseRef.current = onPulseUpdate;
+  const onInterruptRef = useRef(onUserCameraInterrupt);
+  onInterruptRef.current = onUserCameraInterrupt;
   const [labels, setLabels] = useState<ProjectedLabel[]>([]);
   const [cochleaAnchors, setCochleaAnchors] = useState<CochleaAnchor[]>([]);
   const [dims, setDims] = useState({ w: 1200, h: 800 });
@@ -210,6 +229,7 @@ export const EarViewport: React.FC<EarViewportProps> = ({
       onLabels: (proj) => setLabels(proj),
       onCochleaAnchors: (anchors) => setCochleaAnchors(anchors),
       onPulseUpdate: (st) => onPulseRef.current?.(st),
+      onUserCameraInterrupt: () => onInterruptRef.current?.(),
       initialQuality,
       initialMotion,
     });
@@ -305,9 +325,34 @@ export const EarViewport: React.FC<EarViewportProps> = ({
     sceneRef.current?.setExaggeratedMotion(exaggeratedMotion);
   }, [exaggeratedMotion]);
 
+  useEffect(() => {
+    sceneRef.current?.setMicroView(microView);
+  }, [microView]);
+
+  useEffect(() => {
+    sceneRef.current?.setBalanceAxis(balanceAxis);
+  }, [balanceAxis]);
+
+  useEffect(() => {
+    sceneRef.current?.setEustachianMode(eustachianMode);
+  }, [eustachianMode]);
+
+  useEffect(() => {
+    sceneRef.current?.setSpotlightParts(spotlightParts);
+  }, [spotlightParts]);
+
+  useEffect(() => {
+    sceneRef.current?.setRegionGlow(regionGlow);
+  }, [regionGlow]);
+
+  useEffect(() => {
+    sceneRef.current?.setBrainVisible(brainOverlayForced);
+  }, [brainOverlayForced]);
+
+  const showLabels = labelsVisible || (spotlightParts !== null && spotlightParts.length > 0);
   const placedLabels = useMemo(
-    () => (labelsVisible ? deconflictLabels(labels, dims.w, dims.h, inspectorCollapsed) : []),
-    [labels, labelsVisible, dims.w, dims.h, inspectorCollapsed]
+    () => (showLabels && microView === 'ear' ? deconflictLabels(labels, dims.w, dims.h, inspectorCollapsed) : []),
+    [labels, showLabels, microView, dims.w, dims.h, inspectorCollapsed]
   );
   const compactCaptionMeta = dims.w < 900 && selectedId ? EAR_PARTS[selectedId] : null;
 
@@ -329,7 +374,7 @@ export const EarViewport: React.FC<EarViewportProps> = ({
       <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
 
       {/* 3D Leader-Line SVG + Interactive Callout Pills */}
-      {labelsVisible && placedLabels.length > 0 && (
+      {showLabels && placedLabels.length > 0 && (
         <svg
           style={{
             position: 'absolute',
@@ -362,7 +407,7 @@ export const EarViewport: React.FC<EarViewportProps> = ({
         </svg>
       )}
 
-      {labelsVisible &&
+      {showLabels &&
         placedLabels.map((l) => {
           const meta = EAR_PARTS[l.id];
           const isSel = l.id === selectedId;
@@ -467,6 +512,60 @@ export const EarViewport: React.FC<EarViewportProps> = ({
               );
             })}
         </>
+      )}
+
+      {/* 3D Organ of Corti Micro-Scene Floating Header & Back Button */}
+      {microView === 'corti' && (
+        <div
+          style={{
+            position: 'absolute',
+            top: '12px',
+            left: '12px',
+            right: '12px',
+            zIndex: 22,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            pointerEvents: 'none',
+          }}
+        >
+          <div
+            className="glass-panel mono"
+            style={{
+              pointerEvents: 'auto',
+              padding: '5px 10px',
+              borderRadius: '6px',
+              fontSize: '11px',
+              color: '#5eead4',
+              background: 'rgba(6, 12, 24, 0.85)',
+              border: '1px solid rgba(45, 212, 191, 0.48)',
+            }}
+          >
+            {lang === 'zh'
+              ? '3D 微觀特寫：柯蒂氏器 · 蓋膜剪切推彎感覺毛細胞纖毛 → 金色神經脈衝'
+              : '3D Micro-View: Organ of Corti · Stereocilia Shear → Golden Nerve Impulses'}
+          </div>
+          {onBackToFullEar && (
+            <button
+              onClick={onBackToFullEar}
+              className="glass-panel"
+              style={{
+                pointerEvents: 'auto',
+                padding: '5px 11px',
+                borderRadius: '6px',
+                fontSize: '11px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                color: '#e0f2fe',
+                background: 'rgba(14, 116, 144, 0.85)',
+                border: '1px solid rgba(56, 189, 248, 0.72)',
+              }}
+            >
+              {lang === 'zh' ? '← 返回全耳 3D' : '← Back to Full Ear'}
+            </button>
+          )}
+        </div>
       )}
 
       {/* Narrow-viewport single-pill caption fallback */}

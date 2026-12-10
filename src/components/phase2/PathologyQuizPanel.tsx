@@ -214,6 +214,33 @@ export const PathologyQuizPanel: React.FC<PathologyQuizPanelProps> = ({
                   );
                 })}
               </div>
+              <div
+                className="mono"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  fontSize: '10px',
+                  paddingTop: '2px',
+                  color: '#e2e8f0',
+                }}
+              >
+                <span>
+                  {lang === 'zh'
+                    ? `外耳道氣壓：${eustachianMode === 'ascentOutward' ? '低壓稀疏' : eustachianMode === 'fluDescentInward' ? '高壓密閉' : '已平衡'}`
+                    : `Canal Air: ${eustachianMode === 'ascentOutward' ? 'Low P' : eustachianMode === 'fluDescentInward' ? 'High P' : 'Equalized'}`}
+                </span>
+                <span style={{ color: eustachianMode === 'equalized' ? '#5eead4' : '#fda4af' }}>
+                  {lang === 'zh'
+                    ? `耳咽管通道：${eustachianMode === 'equalized' ? '打開流通' : '阻塞受阻'}`
+                    : `Tube Valve: ${eustachianMode === 'equalized' ? 'Open Flow' : 'Blocked'}`}
+                </span>
+                <span>
+                  {lang === 'zh'
+                    ? `中耳腔氣壓：${eustachianMode === 'ascentOutward' ? '較高壓（外凸）' : eustachianMode === 'fluDescentInward' ? '負壓（內陷）' : '與大氣相同'}`
+                    : `Middle Ear: ${eustachianMode === 'ascentOutward' ? 'Higher (Out)' : eustachianMode === 'fluDescentInward' ? 'Lower (In)' : 'Balanced'}`}
+                </span>
+              </div>
             </div>
           )}
 

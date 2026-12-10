@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Camera,
+  Compass,
   Eye,
+  Film,
   Languages,
+  Microscope,
   Pause,
   Play,
   Presentation,
@@ -29,9 +32,15 @@ import {
   PathologyId,
   calcPressureGain,
 } from './data/phase2Data';
+import {
+  BALANCE_AXES,
+  GUIDED_TOUR_STAGES,
+  type BalanceAxis,
+} from './data/guidedTourData';
 import { EarAudioEngine } from './audio/EarAudioEngine';
 import { EarSceneManager, SceneStats, SinglePulseState } from './three/EarSceneManager';
 import { EarViewport } from './components/EarViewport';
+import { GuidedTourOverlay } from './components/GuidedTourOverlay';
 import { InspectorPanel } from './components/InspectorPanel';
 import { TransductionPanel } from './components/phase2/TransductionPanel';
 import { PressureAndDbPanel } from './components/phase2/PressureAndDbPanel';
@@ -134,6 +143,15 @@ export function App() {
   const [showPhysicsOverlay, setShowPhysicsOverlay] = useState<boolean>(true);
   const [crystalCochlea, setCrystalCochlea] = useState<boolean>(true);
   const [exaggeratedMotion, setExaggeratedMotion] = useState<boolean>(true);
+  const [microView, setMicroView] = useState<'ear' | 'corti'>('ear');
+  const [balanceAxis, setBalanceAxis] = useState<BalanceAxis>('none');
+  const [tourActive, setTourActive] = useState<boolean>(false);
+  const [tourPlaying, setTourPlaying] = useState<boolean>(false);
+  const [tourStageIdx, setTourStageIdx] = useState<number>(0);
+  const [tourStageProgress, setTourStageProgress] = useState<number>(0);
+  const [tourVoice, setTourVoice] = useState<boolean>(false);
+  const [tourRegionGlow, setTourRegionGlow] = useState<'outer' | 'middle' | 'inner' | null>(null);
+  const [tourBrainForced, setTourBrainForced] = useState<boolean>(false);
   const [pulseState, setPulseState] = useState<SinglePulseState>({
     active: false,
     progress: 0,
@@ -312,7 +330,143 @@ export function App() {
     sceneRef.current?.setBoneVisible(true);
     sceneRef.current?.setExplode(0);
     sceneRef.current?.setPreset('coronalCutaway');
+    setMicroView('ear');
+    setBalanceAxis('none');
+    setTourActive(false);
+    setTourPlaying(false);
+    setTourStageIdx(0);
+    setTourStageProgress(0);
+    setTourRegionGlow(null);
+    setTourBrainForced(false);
   };
+
+  const applyTourStage = useCallback(
+    (idx: number) => {
+      const stage = GUIDED_TOUR_STAGES[Math.min(idx, GUIDED_TOUR_STAGES.length - 1)];
+      setTourStageIdx(idx);
+      setTourStageProgress(0);
+      setActiveTab('anatomy');
+      setSelectedId(null);
+      setHiddenParts(new Set());
+      setIsolatedPart(null);
+      setExplode(0);
+      setBoneVisible(true);
+      setViewMode(stage.viewMode);
+      setMotionEnabled(true);
+      setTourRegionGlow(stage.regionGlow ?? null);
+      setTourBrainForced(stage.id === 'brainCortex');
+      setMicroView(stage.microView);
+
+      if (stage.id === 'eustachian') {
+        setPathology('blockedEustachian');
+        setEustachianMode('ascentOutward');
+      } else {
+        setPathology('normal');
+        setEustachianMode('ascentOutward');
+      }
+
+      if (stage.id === 'balance') {
+        setBalanceAxis('pitch');
+      } else {
+        setBalanceAxis('none');
+      }
+
+      if (stage.id === 'cochleaCorti') {
+        setCrystalCochlea(true);
+      }
+
+      if (stage.splineWaypoints && stage.splineTargets) {
+        sceneRef.current?.flyAlongSpline(stage.splineWaypoints, stage.splineTargets, stage.durationSec - 0.6);
+      } else {
+        sceneRef.current?.flyAlongSpline(
+          [
+            [sceneRef.current.camera.position.x, sceneRef.current.camera.position.y, sceneRef.current.camera.position.z],
+            stage.cameraPos,
+          ],
+          [
+            [sceneRef.current.controls.target.x, sceneRef.current.controls.target.y, sceneRef.current.controls.target.z],
+            stage.cameraTarget,
+          ],
+          0.9
+        );
+      }
+
+      if (tourVoice && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(stage.subtitle[lang]);
+        utt.lang = lang === 'zh' ? 'zh-HK' : 'en-US';
+        utt.rate = lang === 'zh' ? 1.02 : 0.96;
+        window.speechSynthesis.speak(utt);
+      }
+    },
+    [lang, tourVoice]
+  );
+
+  const handleToggleTour = () => {
+    if (tourActive) {
+      setTourActive(false);
+      setTourPlaying(false);
+      setTourRegionGlow(null);
+      setTourBrainForced(false);
+      setMicroView('ear');
+      setBalanceAxis('none');
+      setPathology('normal');
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } else {
+      setTourActive(true);
+      setTourPlaying(true);
+      applyTourStage(0);
+    }
+  };
+
+  useEffect(() => {
+    if (!tourActive || !tourPlaying) return;
+    const stage = GUIDED_TOUR_STAGES[Math.min(tourStageIdx, GUIDED_TOUR_STAGES.length - 1)];
+    let rafId = 0;
+    let lastTs = performance.now();
+    let elapsed = 0;
+
+    const step = (now: number) => {
+      const dt = Math.min((now - lastTs) / 1000, 0.1);
+      lastTs = now;
+      elapsed += dt;
+      const frac = Math.min(1, elapsed / stage.durationSec);
+      setTourStageProgress(frac);
+
+      if (stage.id === 'overview') {
+        const reg = frac < 0.34 ? 'outer' : frac < 0.67 ? 'middle' : 'inner';
+        setTourRegionGlow(reg);
+      } else if (stage.id === 'eustachian') {
+        if (frac > 0.52) setEustachianMode('equalized');
+      } else if (stage.id === 'cochleaCorti') {
+        if (frac > 0.42) setMicroView('corti');
+      } else if (stage.id === 'balance') {
+        const ax: BalanceAxis = frac < 0.34 ? 'pitch' : frac < 0.67 ? 'yaw' : 'roll';
+        setBalanceAxis(ax);
+      }
+
+      if (elapsed >= stage.durationSec) {
+        if (tourStageIdx + 1 < GUIDED_TOUR_STAGES.length) {
+          applyTourStage(tourStageIdx + 1);
+        } else {
+          setTourPlaying(false);
+          setTourRegionGlow(null);
+        }
+        return;
+      }
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [tourActive, tourPlaying, tourStageIdx, applyTourStage]);
+
+  useEffect(() => {
+    if (!tourVoice && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, [tourVoice]);
 
   const freqNorm = (Math.log10(frequencyHz) - Math.log10(100)) / (Math.log10(8000) - Math.log10(100));
   const onFreqSlider = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -406,6 +560,30 @@ export function App() {
             >
               {stats.meshes} PARTS · {stats.triangles.toLocaleString()} TRIS · {stats.qualityTier.toUpperCase()}
             </span>
+          )}
+
+          {/* Guided 3D Cinema Tour Button */}
+          {!startup.tabLocked && (
+            <button
+              onClick={handleToggleTour}
+              title={lang === 'zh' ? '一鍵 3D 電影級導覽（含耳道穿梭＋毛細胞微觀＋大腦聽覺中樞）' : 'Guided 3D Cinema Tour (Fly-through, Micro Corti & Brain)'}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '4px 9px',
+                borderRadius: '6px',
+                fontSize: '11px',
+                fontWeight: tourActive ? 700 : 500,
+                cursor: 'pointer',
+                color: tourActive ? '#060a12' : '#7dd3fc',
+                background: tourActive ? '#38bdf8' : 'rgba(14, 116, 144, 0.28)',
+                border: `1px solid ${tourActive ? '#38bdf8' : 'rgba(56, 189, 248, 0.45)'}`,
+              }}
+            >
+              <Film size={13} />
+              <span>{lang === 'zh' ? (tourActive ? '導覽中' : '導覽講解') : tourActive ? 'Tour On' : 'Guided Tour'}</span>
+            </button>
           )}
 
           {/* Classroom Projection / Teach Mode (Hides answers/labels until revealed) */}
@@ -559,6 +737,12 @@ export function App() {
             showPhysicsOverlay={showPhysicsOverlay}
             crystalCochlea={crystalCochlea}
             exaggeratedMotion={exaggeratedMotion}
+            microView={microView}
+            balanceAxis={balanceAxis}
+            eustachianMode={eustachianMode}
+            spotlightParts={tourActive ? GUIDED_TOUR_STAGES[tourStageIdx].spotlightParts : null}
+            regionGlow={tourActive ? tourRegionGlow : null}
+            brainOverlayForced={tourBrainForced}
             labelsVisible={effectiveLabelsVisible}
             hiddenParts={hiddenParts}
             isolatedPart={isolatedPart}
@@ -571,6 +755,8 @@ export function App() {
             onHoverPart={(id) => setHoveredId(id)}
             onStats={(s) => setStats(s)}
             onPulseUpdate={setPulseState}
+            onBackToFullEar={() => setMicroView('ear')}
+            onUserCameraInterrupt={() => setTourPlaying(false)}
             sceneRef={sceneRef}
           />
 
@@ -904,8 +1090,84 @@ export function App() {
                       {frequencyHz} Hz
                     </span>
                   </div>
+
+                  <button
+                    onClick={() => setMicroView((m) => (m === 'ear' ? 'corti' : 'ear'))}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '4px 8px',
+                      borderRadius: '5px',
+                      fontSize: '11px',
+                      fontWeight: microView === 'corti' ? 700 : 500,
+                      cursor: 'pointer',
+                      color: microView === 'corti' ? '#060a12' : '#5eead4',
+                      background: microView === 'corti' ? '#2dd4bf' : 'rgba(15, 23, 42, 0.65)',
+                      border: `1px solid ${microView === 'corti' ? '#2dd4bf' : 'rgba(45, 212, 191, 0.35)'}`,
+                    }}
+                  >
+                    <Microscope size={12} />
+                    <span>{lang === 'zh' ? '毛細胞微觀' : '3D Corti'}</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const order: BalanceAxis[] = ['none', 'pitch', 'yaw', 'roll'];
+                      const next = order[(order.indexOf(balanceAxis) + 1) % order.length];
+                      setBalanceAxis(next);
+                      if (next !== 'none') handlePreset('cochleaMacro');
+                    }}
+                    title={lang === 'zh' ? '切換半規管三軸平衡示範（點頭／搖頭／側傾）' : 'Cycle 3-Axis Semicircular Canal Balance Demo'}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '4px 8px',
+                      borderRadius: '5px',
+                      fontSize: '11px',
+                      fontWeight: balanceAxis !== 'none' ? 700 : 500,
+                      cursor: 'pointer',
+                      color: balanceAxis !== 'none' ? '#060a12' : '#cbd5e1',
+                      background:
+                        balanceAxis !== 'none'
+                          ? BALANCE_AXES.find((b) => b.id === balanceAxis)?.color ?? '#38bdf8'
+                          : 'rgba(15, 23, 42, 0.65)',
+                      border: `1px solid ${
+                        balanceAxis !== 'none' ? 'rgba(56, 189, 248, 0.8)' : 'rgba(148, 163, 184, 0.22)'
+                      }`,
+                    }}
+                  >
+                    <Compass size={12} />
+                    <span>
+                      {balanceAxis === 'none'
+                        ? lang === 'zh'
+                          ? '平衡示範'
+                          : 'Balance'
+                        : lang === 'zh'
+                        ? `平衡:${balanceAxis === 'pitch' ? '點頭' : balanceAxis === 'yaw' ? '搖頭' : '側傾'}`
+                        : `Balance:${balanceAxis}`}
+                    </span>
+                  </button>
                 </div>
               </div>
+
+              {tourActive && (
+                <GuidedTourOverlay
+                  lang={lang}
+                  stageIndex={tourStageIdx}
+                  playing={tourPlaying}
+                  stageProgress={tourStageProgress}
+                  voiceEnabled={tourVoice}
+                  compact={isCompactScreen}
+                  onTogglePlay={() => setTourPlaying((p) => !p)}
+                  onPrevStage={() => applyTourStage((tourStageIdx - 1 + GUIDED_TOUR_STAGES.length) % GUIDED_TOUR_STAGES.length)}
+                  onNextStage={() => applyTourStage((tourStageIdx + 1) % GUIDED_TOUR_STAGES.length)}
+                  onSelectStage={(idx) => applyTourStage(idx)}
+                  onToggleVoice={() => setTourVoice((v) => !v)}
+                  onClose={handleToggleTour}
+                />
+              )}
             </>
           )}
 
@@ -960,8 +1222,13 @@ export function App() {
                 teachMode={teachMode}
                 pulseState={pulseState}
                 exaggeratedMotion={exaggeratedMotion}
+                balanceAxis={balanceAxis}
                 onToggleExaggeratedMotion={() => setExaggeratedMotion((v) => !v)}
                 onTriggerSinglePulse={() => sceneRef.current?.triggerSinglePulse()}
+                onChangeBalanceAxis={(ax) => {
+                  setBalanceAxis(ax);
+                  if (ax !== 'none') handlePreset('cochleaMacro');
+                }}
                 onHighlightParts={handleHighlightParts}
               />
             )}
@@ -992,7 +1259,9 @@ export function App() {
                 motionEnabled={motionEnabled}
                 audioEnabled={audioEnabled}
                 crystalCochlea={crystalCochlea}
+                microView={microView}
                 onToggleCrystalCochlea={() => setCrystalCochlea((v) => !v)}
+                onToggleMicroView={() => setMicroView((m) => (m === 'ear' ? 'corti' : 'ear'))}
                 onChangeFrequency={setFrequencyHz}
                 onChangeSecondFrequency={setSecondFrequencyHz}
                 onToggleAudio={handleToggleAudio}

@@ -298,6 +298,104 @@ async function run() {
     shots.tab_pathology = await probeMetrics(page, false);
     await page.screenshot({ path: path.join(OUT_DIR, 'web_p2_pathology.png') });
 
+    // 13b. New Dynamic 3D Upgrades (Desktop 1440x900)
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForFunction(() => window.__ready === true, { timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 600));
+
+    // A: Ear Canal Fly-Through -> Fibrous Eardrum
+    await page.evaluate(() => {
+      window.__app.setLabelsVisible(false);
+      window.__app.setSpotlightParts(['Pinna', 'Auditory_Canal', 'Eardrum']);
+      window.__app.flyAlongSpline(
+        [
+          [-0.62, 0.08, 1.12],
+          [-0.36, 0.06, 0.96],
+        ],
+        [
+          [0.06, -0.03, -0.13],
+          [0.14, -0.03, -0.14],
+        ],
+        0.55
+      );
+    });
+    await new Promise((r) => setTimeout(r, 750));
+    shots.flythrough_eardrum = await probeMetrics(page, false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'web_flythrough.png') });
+
+    // B: 3D Organ of Corti & Stereocilia Micro-Scene
+    await page.evaluate(() => {
+      window.__app.setSpotlightParts(null);
+      window.__app.setMicroView('corti');
+    });
+    await new Promise((r) => setTimeout(r, 850));
+    shots.corti_micro = await probeMetrics(page, false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'web_corti_micro.png') });
+
+    // C: 3D Brain, Brainstem & Temporal Lobe Auditory Cortex
+    await page.evaluate(() => {
+      window.__app.setMicroView('ear');
+      window.__app.setBrainVisible(true);
+      window.__app.setSpotlightParts(['Auditory_Nerve']);
+      window.__app.flyAlongSpline(
+        [
+          [1.10, 0.20, 4.12],
+          [1.12, 0.20, 4.15],
+        ],
+        [
+          [1.16, 0.08, 0.06],
+          [1.18, 0.08, 0.06],
+        ],
+        0.55
+      );
+    });
+    await new Promise((r) => setTimeout(r, 850));
+    shots.brain_cortex = await probeMetrics(page, false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'web_brain_cortex.png') });
+
+    // D: 3-Axis Semicircular Canal Endolymph Flow + Vestibular Nerve
+    await page.evaluate(() => {
+      window.__app.setBrainVisible(false);
+      window.__app.setSpotlightParts(['Anterior_Semicircular_Canal', 'Lateral_Semicircular_Canal', 'Vestibular_Nerve']);
+      window.__app.setBalanceAxis('pitch');
+      window.__app.flyAlongSpline(
+        [
+          [0.68, 0.40, 1.56],
+          [0.70, 0.42, 1.58],
+        ],
+        [
+          [0.66, 0.27, -0.24],
+          [0.68, 0.28, -0.24],
+        ],
+        0.55
+      );
+    });
+    await new Promise((r) => setTimeout(r, 850));
+    shots.balance_canals = await probeMetrics(page, false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'web_balance_canals.png') });
+
+    // E: Eustachian Dual-Chamber Pressure Particles + Equalized Airflow
+    await page.evaluate(() => {
+      window.__app.setBalanceAxis('none');
+      window.__app.setPathology('blockedEustachian');
+      window.__app.setEustachianMode('ascentOutward');
+      window.__app.setSpotlightParts(['Eardrum', 'Eustachian_Tube']);
+      window.__app.flyAlongSpline(
+        [
+          [0.50, -0.31, 3.02],
+          [0.52, -0.32, 3.05],
+        ],
+        [
+          [0.45, -0.35, -0.16],
+          [0.46, -0.36, -0.16],
+        ],
+        0.55
+      );
+    });
+    await new Promise((r) => setTimeout(r, 850));
+    shots.eustachian_air = await probeMetrics(page, false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'web_eustachian_air.png') });
+
     // 14. Phase 2 Phone Split-Pane (390x844, ?tab=pressure)
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
     await page.goto(`http://127.0.0.1:${port}/?tab=pressure&view=ossiclesMacro`, { waitUntil: 'domcontentloaded', timeout: 30000 });

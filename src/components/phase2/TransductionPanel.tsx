@@ -8,6 +8,7 @@ import {
   TransductionStageType,
 } from '../../data/phase2Data';
 import type { SinglePulseState } from '../../three/EarSceneManager';
+import { BALANCE_AXES, type BalanceAxis } from '../../data/guidedTourData';
 
 interface TransductionPanelProps {
   lang: Language;
@@ -19,8 +20,10 @@ interface TransductionPanelProps {
   teachMode?: boolean;
   pulseState?: SinglePulseState;
   exaggeratedMotion?: boolean;
+  balanceAxis?: BalanceAxis;
   onToggleExaggeratedMotion?: () => void;
   onTriggerSinglePulse?: () => void;
+  onChangeBalanceAxis?: (axis: BalanceAxis) => void;
   onHighlightParts: (ids: EarPartId[], preset?: CameraPresetId) => void;
 }
 
@@ -68,8 +71,10 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
   teachMode = false,
   pulseState,
   exaggeratedMotion = true,
+  balanceAxis = 'none',
   onToggleExaggeratedMotion,
   onTriggerSinglePulse,
+  onChangeBalanceAxis,
   onHighlightParts,
 }) => {
   const [syllabusTrack, setSyllabusTrack] = useState<'physics' | 'biology'>('physics');
@@ -599,10 +604,77 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
         <Sparkles size={13} color="#fde047" />
         <span>
           {lang === 'zh'
-            ? '觀察左側 3D 聽神經：藍色聲波與黃色電脈衝球會隨步驟與病理即時連動。'
-            : 'Watch the 3D auditory nerve: glowing electrical impulse spheres travel toward the brain in real time.'}
+            ? '觀察左側 3D 聽神經：藍色聲波與黃色電脈衝球會隨步驟、大腦顳葉亮光與病理即時連動。'
+            : 'Watch the 3D auditory nerve & temporal lobe: glowing action potentials spark into the auditory cortex.'}
         </span>
       </div>
+
+      {/* Interactive 3-Axis Semicircular Canal Balance System Contrast */}
+      {onChangeBalanceAxis && (
+        <div
+          style={{
+            padding: '8px 10px',
+            borderRadius: '8px',
+            background: 'rgba(15, 23, 42, 0.72)',
+            border: '1px solid rgba(56, 189, 248, 0.25)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+            <span style={{ fontSize: '11.2px', fontWeight: 700, color: '#7dd3fc' }}>
+              {lang === 'zh' ? '平衡系統對照：三軸轉頭 × 半規管（非聽覺）' : 'Balance Contrast: 3-Axis Semicircular Canals'}
+            </span>
+            {balanceAxis !== 'none' && (
+              <button
+                onClick={() => onChangeBalanceAxis('none')}
+                style={{
+                  fontSize: '10px',
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  cursor: 'pointer',
+                  background: 'rgba(30, 41, 59, 0.9)',
+                  color: '#cbd5e1',
+                  border: '1px solid rgba(148, 163, 184, 0.25)',
+                }}
+              >
+                {lang === 'zh' ? '關閉' : 'Off'}
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+            {BALANCE_AXES.map((ax) => {
+              const active = balanceAxis === ax.id;
+              return (
+                <button
+                  key={ax.id}
+                  onClick={() => onChangeBalanceAxis(active ? 'none' : ax.id)}
+                  style={{
+                    flex: '1 1 0',
+                    minWidth: '90px',
+                    padding: '4px 6px',
+                    borderRadius: '5px',
+                    fontSize: '10.5px',
+                    fontWeight: active ? 700 : 500,
+                    cursor: 'pointer',
+                    color: active ? '#060a12' : '#cbd5e1',
+                    background: active ? ax.color : 'rgba(15, 23, 42, 0.8)',
+                    border: `1px solid ${active ? ax.color : 'rgba(148, 163, 184, 0.22)'}`,
+                  }}
+                >
+                  {ax.title[lang].split('（')[0].split(' (')[0]}
+                </button>
+              );
+            })}
+          </div>
+          {balanceAxis !== 'none' && (
+            <div style={{ fontSize: '10.6px', lineHeight: 1.45, color: '#bae6fd' }}>
+              {BALANCE_AXES.find((a) => a.id === balanceAxis)?.detail[lang]}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

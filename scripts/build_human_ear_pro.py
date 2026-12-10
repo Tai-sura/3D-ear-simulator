@@ -2284,7 +2284,7 @@ def _make_pro_materials() -> dict[str, bpy.types.Material]:
     bsdf.inputs["Roughness"].default_value = 0.25
     bsdf.inputs["Coat Weight"].default_value = 0.60
 
-    # 8. Mat_Tympanic_Membrane: frosted pearly ice-blue + radial collagen fibers + vascular strip + annulus rim
+    # 8. Mat_Tympanic_Membrane: frosted pearly ice-blue + crisp 64-spoke radial collagen fibers + umbo depth + annulus rim
     _, nt, bsdf = base_mat("Mat_Tympanic_Membrane")
     tc = nt.nodes.new("ShaderNodeTexCoord")
     attr_ann = nt.nodes.new("ShaderNodeAttribute")
@@ -2293,40 +2293,52 @@ def _make_pro_materials() -> dict[str, bpy.types.Material]:
     attr_rad.attribute_name = "radial_fiber"
     attr_vasc = nt.nodes.new("ShaderNodeAttribute")
     attr_vasc.attribute_name = "vascular_strip"
+    attr_umbo = nt.nodes.new("ShaderNodeAttribute")
+    attr_umbo.attribute_name = "umbo_shadow"
 
     n4 = nt.nodes.new("ShaderNodeTexNoise")
     n4.inputs["Scale"].default_value = 38.0
     n4.inputs["Detail"].default_value = 6.0
     mix_rad_n = nt.nodes.new("ShaderNodeMix")
     mix_rad_n.data_type = "FLOAT"
-    mix_rad_n.inputs["Factor"].default_value = 0.68
+    mix_rad_n.inputs["Factor"].default_value = 0.78
 
     r4 = nt.nodes.new("ShaderNodeValToRGB")
-    r4.color_ramp.elements[0].color = (0.74, 0.82, 0.88, 1.0)
-    r4.color_ramp.elements[1].color = (0.91, 0.95, 0.98, 1.0)
+    r4.color_ramp.elements[0].color = (0.68, 0.78, 0.86, 1.0)
+    r4.color_ramp.elements[1].color = (0.95, 0.98, 1.00, 1.0)
+
+    mix_umbo = nt.nodes.new("ShaderNodeMix")
+    mix_umbo.data_type = "RGBA"
+    mix_umbo.inputs["B"].default_value = (0.66, 0.72, 0.78, 1.0)
+    scale_umbo = nt.nodes.new("ShaderNodeMath")
+    scale_umbo.operation = "MULTIPLY"
+    scale_umbo.inputs[1].default_value = 0.38
 
     mix_vasc = nt.nodes.new("ShaderNodeMix")
     mix_vasc.data_type = "RGBA"
     mix_vasc.inputs["B"].default_value = (0.85, 0.52, 0.52, 1.0)
     scale_vasc = nt.nodes.new("ShaderNodeMath")
     scale_vasc.operation = "MULTIPLY"
-    scale_vasc.inputs[1].default_value = 0.30
+    scale_vasc.inputs[1].default_value = 0.34
 
     mix_ann = nt.nodes.new("ShaderNodeMix")
     mix_ann.data_type = "RGBA"
     mix_ann.inputs["B"].default_value = (0.98, 0.98, 1.00, 1.0)
 
     b4 = nt.nodes.new("ShaderNodeBump")
-    b4.inputs["Strength"].default_value = 0.08
-    b4.inputs["Distance"].default_value = 0.004
+    b4.inputs["Strength"].default_value = 0.24
+    b4.inputs["Distance"].default_value = 0.008
 
     nt.links.new(tc.outputs["Object"], n4.inputs["Vector"])
     nt.links.new(n4.outputs["Fac"], mix_rad_n.inputs["A"])
     nt.links.new(attr_rad.outputs["Fac"], mix_rad_n.inputs["B"])
     nt.links.new(mix_rad_n.outputs["Result"], r4.inputs["Fac"])
+    nt.links.new(attr_umbo.outputs["Fac"], scale_umbo.inputs[0])
+    nt.links.new(scale_umbo.outputs["Value"], mix_umbo.inputs["Factor"])
+    nt.links.new(r4.outputs["Color"], mix_umbo.inputs["A"])
     nt.links.new(attr_vasc.outputs["Fac"], scale_vasc.inputs[0])
     nt.links.new(scale_vasc.outputs["Value"], mix_vasc.inputs["Factor"])
-    nt.links.new(r4.outputs["Color"], mix_vasc.inputs["A"])
+    nt.links.new(mix_umbo.outputs["Result"], mix_vasc.inputs["A"])
     nt.links.new(attr_ann.outputs["Fac"], mix_ann.inputs["Factor"])
     nt.links.new(mix_vasc.outputs["Result"], mix_ann.inputs["A"])
     nt.links.new(mix_ann.outputs["Result"], bsdf.inputs["Base Color"])
@@ -2727,7 +2739,7 @@ def build_pro() -> None:
     _, _, ed_center = world_bbox(eardrum)
     set_origin_world(eardrum, ed_center)
 
-    # Compute annulus_mask, radial_fiber, and vascular_strip on Eardrum
+    # Compute annulus_mask, radial_fiber, vascular_strip, and umbo_shadow on Eardrum
     kd_ed = KDTree(len(ed_rim_pts))
     for i, pt in enumerate(ed_rim_pts):
         kd_ed.insert(pt, i)
@@ -2736,7 +2748,7 @@ def build_pro() -> None:
     bm_ann = bmesh.new()
     try:
         bm_ann.from_mesh(eardrum.data)
-        ann_vals, rad_vals, vasc_vals = [], [], []
+        ann_vals, rad_vals, vasc_vals, umbo_vals = [], [], [], []
         for v in bm_ann.verts:
             v_world = v.co + ed_center
             _, _, dist = kd_ed.find(v_world)
@@ -2748,11 +2760,12 @@ def build_pro() -> None:
             rad = math.hypot(u_p, w_p)
             rn = min(1.0, rad / 0.28)
             ang = math.atan2(w_p, u_p)
-            raw_fib = 0.5 + 0.5 * (0.72 * math.sin(ang * 52.0 + rn * 4.5) + 0.28 * math.sin(rn * 28.0))
+            raw_fib = 0.5 + 0.5 * (0.72 * math.sin(ang * 64.0 + rn * 5.0) + 0.28 * math.sin(rn * 36.0))
             s_in = max(0.0, min(1.0, (rn - 0.08) / 0.14))
             s_out = 1.0 - max(0.0, min(1.0, (rn - 0.84) / 0.12))
             env = s_in * s_out
             rad_vals.append(0.5 + (raw_fib - 0.5) * env)
+            umbo_vals.append(math.exp(-((rn / 0.17) ** 2)))
 
             # Narrow rosy vascular handle line descending from superior rim (12 o'clock) to umbo
             lateral_dist = abs(u_p - 0.012)
@@ -2763,6 +2776,7 @@ def build_pro() -> None:
     set_float_attribute(eardrum, "annulus_mask", ann_vals)
     set_float_attribute(eardrum, "radial_fiber", rad_vals)
     set_float_attribute(eardrum, "vascular_strip", vasc_vals)
+    set_float_attribute(eardrum, "umbo_shadow", umbo_vals)
 
     # Ossicles
     malleus = raw_objs["malleus"]
