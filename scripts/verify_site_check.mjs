@@ -418,6 +418,28 @@ async function run() {
     shots.balance_yaw_posterior = await probeMetrics(page, false);
     await page.screenshot({ path: path.join(OUT_DIR, 'web_balance_yaw_posterior.png') });
 
+    // G: Eustachian-Eardrum Close-Up Zero-Overlap Check (Exterior Isolated)
+    await page.evaluate(() => {
+      window.__app.setBalanceAxis('none');
+      window.__app.setViewMode('exterior');
+      window.__app.setBoneVisible(false);
+      window.__app.setLabelsVisible(true);
+      window.__app.flyAlongSpline(
+        [
+          [0.32, -0.18, 1.52],
+          [0.34, -0.18, 1.55],
+        ],
+        [
+          [0.32, -0.22, -0.15],
+          [0.34, -0.22, -0.15],
+        ],
+        0.55
+      );
+    });
+    await new Promise((r) => setTimeout(r, 850));
+    shots.eustachian_eardrum_closeup = await probeMetrics(page, false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'web_eustachian_eardrum_closeup.png') });
+
     // 14. Phase 2 Phone Split-Pane (390x844, ?tab=pressure)
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
     await page.goto(`http://127.0.0.1:${port}/?tab=pressure&view=ossiclesMacro`, { waitUntil: 'domcontentloaded', timeout: 30000 });
