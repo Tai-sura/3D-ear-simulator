@@ -27,6 +27,7 @@ const MIME = {
   '.wasm': 'application/wasm',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg',
 };
 
 function startServer() {
@@ -458,6 +459,19 @@ async function run() {
     await new Promise((r) => setTimeout(r, 850));
     shots.eustachian_eardrum_closeup = await probeMetrics(page, false);
     await page.screenshot({ path: path.join(OUT_DIR, 'web_eustachian_eardrum_closeup.png') });
+
+    // 13c. Trigger Guided Tour to verify Cantonese MP3 request loads cleanly (HTTP 200)
+    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForFunction(() => window.__ready === true, { timeout: 25000 });
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.textContent && b.textContent.includes('導覽講解')
+      );
+      if (btn) btn.click();
+    });
+    await new Promise((r) => setTimeout(r, 900));
+    shots.guided_tour_audio = await probeMetrics(page, false);
 
     // 14. Phase 2 Phone Split-Pane (390x844, ?tab=pressure)
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });

@@ -11,3 +11,5 @@ debug.log
 *.blend1
 .DS_Store
 Thumbs.db
+.env*
+assets/audio_demo/

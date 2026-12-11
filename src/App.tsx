@@ -118,6 +118,7 @@ function readUrlStartupParams() {
 export function App() {
   const sceneRef = useRef<EarSceneManager | null>(null);
   const audioRef = useRef<EarAudioEngine | null>(null);
+  const tourAudioRef = useRef<HTMLAudioElement | null>(null);
   const startup = useRef(readUrlStartupParams()).current;
 
   const [lang, setLang] = useState<Language>(startup.lang);
@@ -149,7 +150,7 @@ export function App() {
   const [tourPlaying, setTourPlaying] = useState<boolean>(false);
   const [tourStageIdx, setTourStageIdx] = useState<number>(0);
   const [tourStageProgress, setTourStageProgress] = useState<number>(0);
-  const [tourVoice, setTourVoice] = useState<boolean>(false);
+  const [tourVoice, setTourVoice] = useState<boolean>(true);
   const [tourRegionGlow, setTourRegionGlow] = useState<'outer' | 'middle' | 'inner' | null>(null);
   const [tourBrainForced, setTourBrainForced] = useState<boolean>(false);
   const [pulseState, setPulseState] = useState<SinglePulseState>({
@@ -340,6 +341,36 @@ export function App() {
     setTourBrainForced(false);
   };
 
+  const stopTourVoice = useCallback(() => {
+    if (tourAudioRef.current) {
+      tourAudioRef.current.pause();
+      tourAudioRef.current.currentTime = 0;
+      tourAudioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
+  const playStageVoice = useCallback(
+    (stage: (typeof GUIDED_TOUR_STAGES)[number], targetLang: Language) => {
+      stopTourVoice();
+      if (targetLang === 'zh' && stage.audioZh && typeof Audio !== 'undefined') {
+        const audio = new Audio(`${import.meta.env.BASE_URL}${stage.audioZh}`);
+        tourAudioRef.current = audio;
+        void audio.play().catch(() => {});
+        return;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        const utt = new SpeechSynthesisUtterance(stage.subtitle[targetLang]);
+        utt.lang = targetLang === 'zh' ? 'zh-HK' : 'en-US';
+        utt.rate = targetLang === 'zh' ? 1.02 : 0.96;
+        window.speechSynthesis.speak(utt);
+      }
+    },
+    [stopTourVoice]
+  );
+
   const applyTourStage = useCallback(
     (idx: number) => {
       const stage = GUIDED_TOUR_STAGES[Math.min(idx, GUIDED_TOUR_STAGES.length - 1)];
@@ -391,15 +422,13 @@ export function App() {
         );
       }
 
-      if (tourVoice && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utt = new SpeechSynthesisUtterance(stage.subtitle[lang]);
-        utt.lang = lang === 'zh' ? 'zh-HK' : 'en-US';
-        utt.rate = lang === 'zh' ? 1.02 : 0.96;
-        window.speechSynthesis.speak(utt);
+      if (tourVoice) {
+        playStageVoice(stage, lang);
+      } else {
+        stopTourVoice();
       }
     },
-    [lang, tourVoice]
+    [lang, tourVoice, playStageVoice, stopTourVoice]
   );
 
   const handleToggleTour = () => {
@@ -411,9 +440,7 @@ export function App() {
       setMicroView('ear');
       setBalanceAxis('none');
       setPathology('normal');
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopTourVoice();
     } else {
       setTourActive(true);
       setTourPlaying(true);
@@ -463,10 +490,12 @@ export function App() {
   }, [tourActive, tourPlaying, tourStageIdx, applyTourStage]);
 
   useEffect(() => {
-    if (!tourVoice && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (!tourVoice) {
+      stopTourVoice();
     }
-  }, [tourVoice]);
+  }, [tourVoice, stopTourVoice]);
+
+  useEffect(() => () => stopTourVoice(), [stopTourVoice]);
 
   const freqNorm = (Math.log10(frequencyHz) - Math.log10(100)) / (Math.log10(8000) - Math.log10(100));
   const onFreqSlider = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -652,7 +681,15 @@ export function App() {
           )}
 
           <button
-            onClick={() => setLang((l) => (l === 'zh' ? 'en' : 'zh'))}
+            onClick={() => {
+              const nextLang = lang === 'zh' ? 'en' : 'zh';
+              setLang(nextLang);
+              if (tourActive && tourPlaying && tourVoice) {
+                playStageVoice(GUIDED_TOUR_STAGES[Math.min(tourStageIdx, GUIDED_TOUR_STAGES.length - 1)], nextLang);
+              } else if (tourActive) {
+                stopTourVoice();
+              }
+            }}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -1160,11 +1197,34 @@ export function App() {
                   stageProgress={tourStageProgress}
                   voiceEnabled={tourVoice}
                   compact={isCompactScreen}
-                  onTogglePlay={() => setTourPlaying((p) => !p)}
+                  onTogglePlay={() => {
+                    const nextPlaying = !tourPlaying;
+                    setTourPlaying(nextPlaying);
+                    if (!nextPlaying) {
+                      tourAudioRef.current?.pause();
+                      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                        window.speechSynthesis.cancel();
+                      }
+                    } else if (tourVoice) {
+                      if (lang === 'zh' && tourAudioRef.current && tourAudioRef.current.paused && !tourAudioRef.current.ended) {
+                        void tourAudioRef.current.play().catch(() => {});
+                      } else {
+                        playStageVoice(GUIDED_TOUR_STAGES[Math.min(tourStageIdx, GUIDED_TOUR_STAGES.length - 1)], lang);
+                      }
+                    }
+                  }}
                   onPrevStage={() => applyTourStage((tourStageIdx - 1 + GUIDED_TOUR_STAGES.length) % GUIDED_TOUR_STAGES.length)}
                   onNextStage={() => applyTourStage((tourStageIdx + 1) % GUIDED_TOUR_STAGES.length)}
                   onSelectStage={(idx) => applyTourStage(idx)}
-                  onToggleVoice={() => setTourVoice((v) => !v)}
+                  onToggleVoice={() => {
+                    const nextVoice = !tourVoice;
+                    setTourVoice(nextVoice);
+                    if (!nextVoice) {
+                      stopTourVoice();
+                    } else if (tourActive && tourPlaying) {
+                      playStageVoice(GUIDED_TOUR_STAGES[Math.min(tourStageIdx, GUIDED_TOUR_STAGES.length - 1)], lang);
+                    }
+                  }}
                   onClose={handleToggleTour}
                 />
               )}
