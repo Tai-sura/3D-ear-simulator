@@ -273,15 +273,52 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
               <title>
                 {lang === 'zh' ? '中耳槓桿力矩與鼓膜卵圓窗面積壓強放大圖' : 'Middle Ear Lever Moment & Area Amplification Diagram'}
               </title>
-              <path d="M 145 20 L 295 20 L 285 36 L 155 36 Z" fill="rgba(148, 163, 184, 0.2)" stroke="#64748b" strokeWidth="1" />
-              <text x="220" y="15" textAnchor="middle" fill="#94a3b8" fontSize="10" fontWeight="600">
-                skull
+              <defs>
+                <linearGradient id="boneRoofGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.34" />
+                  <stop offset="100%" stopColor="#475569" stopOpacity="0.18" />
+                </linearGradient>
+                <linearGradient id="ossicleBoneGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#f3ead8" />
+                  <stop offset="55%" stopColor="#dfd1b7" />
+                  <stop offset="100%" stopColor="#b9a482" />
+                </linearGradient>
+                <radialGradient id="drumMemGrad" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="#7dd3fc" stopOpacity="0.52" />
+                  <stop offset="100%" stopColor="#0284c7" stopOpacity="0.18" />
+                </radialGradient>
+                <linearGradient id="vestibuleFluidGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#2dd4bf" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#0e7490" stopOpacity="0.06" />
+                </linearGradient>
+              </defs>
+
+              {/* Trabecular Temporal Bone Roof + Suspensory Ligament */}
+              <path
+                d="M 136 18 L 304 18 L 292 38 C 260 34, 180 34, 148 38 Z"
+                fill="url(#boneRoofGrad)"
+                stroke="#64748b"
+                strokeWidth="1"
+              />
+              {[158, 178, 198, 222, 244, 266, 282].map((bx, idx) => (
+                <circle key={idx} cx={bx} cy={idx % 2 === 0 ? 27 : 29} r="2" fill="#cbd5e1" fillOpacity="0.24" />
+              ))}
+              <text x="220" y="13.5" textAnchor="middle" fill="#cbd5e1" fontSize="9.5" fontWeight="600">
+                {lang === 'zh' ? '顳骨頂壁（Temporal Bone）' : 'Temporal Bone'}
               </text>
 
-              <line x1="220" y1="36" x2="220" y2="54" stroke="#94a3b8" strokeWidth="2" />
+              {/* Cochlear Vestibule Fluid Chamber on Right */}
+              <path
+                d={`M ${220 + ovalArmLen + 22} 84 L 408 84 A 18 18 0 0 1 408 152 L ${220 + ovalArmLen + 22} 152 Z`}
+                fill="url(#vestibuleFluidGrad)"
+                stroke="rgba(45, 212, 191, 0.25)"
+                strokeWidth="1"
+              />
+
+              <line x1="220" y1="36" x2="220" y2="54" stroke="#94a3b8" strokeWidth="2.2" strokeDasharray="2 1.5" />
               <circle cx="220" cy="54" r="5" fill="#fbbf24" stroke="#060a12" strokeWidth="1.5" />
-              <text x="231" y="51" fill="#fde68a" fontSize="10" fontWeight="600">
-                pivot
+              <text x="231" y="51" fill="#fde68a" fontSize="9.5" fontWeight="600">
+                {lang === 'zh' ? '樞軸' : 'pivot'}
               </text>
 
               <line x1={220 - drumArmLen} y1="70" x2="215" y2="70" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="3 2" />
@@ -294,30 +331,44 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                 d_oval
               </text>
 
+              {/* Anatomically Contoured Malleus -> Incus -> Stapes Lever Chain */}
               <g transform={`rotate(${(oscPhase * 4.5).toFixed(2)} 220 54)`}>
+                {/* Malleus Head + Manubrium attached down to Eardrum */}
                 <path
-                  d={`M ${220 - drumArmLen} 140 L ${220 - drumArmLen * 0.22} 54 L 220 54 L 220 ${54 + ovalArmLen * 1.15} L ${220 + ovalArmLen} 118`}
-                  fill="none"
-                  stroke="#e2d9c8"
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  opacity="0.88"
+                  d={`M ${220 - drumArmLen} 142 C ${220 - drumArmLen * 0.65} 122, ${220 - drumArmLen * 0.42} 84, ${220 - drumArmLen * 0.24} 54 C ${220 - drumArmLen * 0.24 - 7} 43, ${220 - drumArmLen * 0.1} 42, 220 48 L 220 62 C ${220 - drumArmLen * 0.18} 66, ${220 - drumArmLen * 0.45} 118, ${220 - drumArmLen} 142 Z`}
+                  fill="url(#ossicleBoneGrad)"
+                  stroke="#928067"
+                  strokeWidth="1"
                 />
-                <circle cx={220 - drumArmLen} cy="140" r="4" fill="#38bdf8" />
-                <circle cx={220 + ovalArmLen} cy="118" r="4" fill={heatColor} />
+                {/* Incus Body + Long Process */}
+                <path
+                  d={`M 218 48 C 228 44, 238 56, ${220 + ovalArmLen * 0.35} 102 L ${220 + ovalArmLen * 0.52} 118 L ${220 + ovalArmLen * 0.42} 122 C ${220 + ovalArmLen * 0.2} 86, 218 68, 218 60 Z`}
+                  fill="url(#ossicleBoneGrad)"
+                  stroke="#928067"
+                  strokeWidth="1"
+                />
+                {/* Stapes Crura Arch connecting to Oval Window Footplate */}
+                <path
+                  d={`M ${220 + ovalArmLen * 0.48} 118 Q ${220 + ovalArmLen * 0.78} 108 ${220 + ovalArmLen + 14} 111 M ${220 + ovalArmLen * 0.48} 118 Q ${220 + ovalArmLen * 0.78} 128 ${220 + ovalArmLen + 14} 125`}
+                  fill="none"
+                  stroke="#ebe0cc"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+                <circle cx={220 - drumArmLen} cy="140" r="3.8" fill="#38bdf8" stroke="#060a12" strokeWidth="1" />
+                <circle cx={220 + ovalArmLen * 0.48} cy="118" r="3.6" fill={heatColor} stroke="#060a12" strokeWidth="1" />
               </g>
 
               <ellipse
-                cx={220 - drumArmLen - 22 + oscPhase * 3.5}
+                cx={220 - drumArmLen - 16 + oscPhase * 3.5}
                 cy="140"
-                rx="13"
+                rx="11"
                 ry={Math.max(16, Math.min(44, 16 + areaRatio * 1.15))}
-                fill="rgba(56, 189, 248, 0.28)"
+                fill="url(#drumMemGrad)"
                 stroke="#38bdf8"
                 strokeWidth="2"
               />
-              <text x={220 - drumArmLen - 28} y="191" textAnchor="middle" fill="#7dd3fc" fontSize="10" fontWeight="600">
+              <text x={220 - drumArmLen - 22} y="191" textAnchor="middle" fill="#7dd3fc" fontSize="10" fontWeight="600">
                 A_drum ({areaRatio.toFixed(1)}×) · 1P
               </text>
 
@@ -332,13 +383,13 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
               <ellipse
                 cx={220 + ovalArmLen + 20 + oscPhase * 2.5}
                 cy="118"
-                rx="7"
+                rx="6.5"
                 ry={Math.max(7, Math.min(28, 36 / Math.sqrt(Math.max(areaRatio, 1))))}
-                fill={`${heatColor}55`}
+                fill={`${heatColor}66`}
                 stroke={heatColor}
                 strokeWidth="2.2"
               />
-              <text x={220 + ovalArmLen + 24} y="152" textAnchor="middle" fill={heatColor} fontSize="10" fontWeight="700">
+              <text x={220 + ovalArmLen + 24} y="158" textAnchor="middle" fill={heatColor} fontSize="10" fontWeight="700">
                 A_oval · {pressure.pressureGain.toFixed(1)}P
               </text>
 
@@ -346,7 +397,7 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                 <line x1={220 + ovalArmLen + 30} y1="118" x2={220 + ovalArmLen + 78} y2="118" stroke={heatColor} strokeWidth="2.8" />
                 <polygon points={`${220 + ovalArmLen + 84},118 ${220 + ovalArmLen + 75},113 ${220 + ovalArmLen + 75},123`} fill={heatColor} />
               </g>
-              <text x={220 + ovalArmLen + 36} y="108" fill="#fde68a" fontSize="10" fontWeight="600">
+              <text x={220 + ovalArmLen + 36} y="106" fill="#fde68a" fontSize="10" fontWeight="600">
                 F_oval = {pressure.forceRatio.toFixed(2)} F_drum
               </text>
             </svg>
@@ -368,15 +419,13 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
               <svg viewBox="0 0 130 92" style={{ width: '100%', height: 'auto', display: 'block' }}>
                 <circle cx="48" cy="46" r="36" fill="rgba(56, 189, 248, 0.14)" stroke="#38bdf8" strokeWidth="1.4" />
                 {Array.from({ length: dotCount }).map((_, idx) => {
-                  const rDot = Math.max(4.4, Math.min(28, 30 / Math.sqrt(dotCount)));
+                  const rDot = Math.max(3.6, Math.min(26, 22 / Math.sqrt(dotCount)));
                   if (dotCount === 1) {
                     return <circle key={idx} cx="48" cy="46" r="28" fill="#38bdf8" opacity="0.72" />;
                   }
-                  const ring = idx < 1 ? 0 : idx < 7 ? 1 : idx < 19 ? 2 : 3;
-                  const ringCount = ring === 0 ? 1 : ring === 1 ? 6 : ring === 2 ? 12 : dotCount - 19;
-                  const idxInRing = ring === 0 ? 0 : ring === 1 ? idx - 1 : ring === 2 ? idx - 7 : idx - 19;
-                  const dist = ring * (rDot * 2.15);
-                  const ang = (idxInRing / Math.max(1, ringCount)) * Math.PI * 2;
+                  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+                  const dist = Math.sqrt((idx + 0.5) / dotCount) * 28.5;
+                  const ang = idx * goldenAngle;
                   return (
                     <circle
                       key={idx}
@@ -384,7 +433,7 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                       cy={46 + Math.sin(ang) * dist}
                       r={rDot * 0.85}
                       fill={heatColor}
-                      opacity="0.9"
+                      opacity="0.92"
                     />
                   );
                 })}
@@ -412,14 +461,14 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                   {lang === 'zh' ? '1× 無放大：多反射' : '1× Unmatched: Reflected'}
                 </text>
                 <path
-                  d={`M 10 28 Q 48 ${28 + oscPhase * 9} 86 28`}
+                  d={`M 10 28 Q 29 ${28 + oscPhase * 7} 48 28 T 86 28`}
                   fill="none"
                   stroke="#f87171"
                   strokeWidth="1.6"
                   strokeDasharray="3 2"
                 />
                 <path
-                  d={`M 90 28 Q 130 ${28 + oscPhase * 1.4} 170 28`}
+                  d={`M 90 28 Q 110 ${28 + oscPhase * 1.4} 130 28 T 170 28`}
                   fill="none"
                   stroke="#94a3b8"
                   strokeWidth="1.2"
@@ -430,13 +479,13 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                   {lang === 'zh' ? `${pressure.pressureGain.toFixed(0)}× 放大：強透射` : `${pressure.pressureGain.toFixed(0)}× Matched`}
                 </text>
                 <path
-                  d={`M 10 72 Q 48 ${72 + oscPhase * 6} 86 72`}
+                  d={`M 10 72 Q 29 ${72 + oscPhase * 5.5} 48 72 T 86 72`}
                   fill="none"
                   stroke="#38bdf8"
                   strokeWidth="1.8"
                 />
                 <path
-                  d={`M 90 72 Q 112 ${72 + oscPhase * 11 * gainNorm + oscPhase * 2} 132 72 T 172 72`}
+                  d={`M 90 72 Q 110 ${72 + oscPhase * 10 * gainNorm + oscPhase * 2} 130 72 T 170 72`}
                   fill="none"
                   stroke={heatColor}
                   strokeWidth="2.4"
@@ -446,7 +495,7 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px', color: '#cbd5e1' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '7px', fontSize: '11.5px', color: '#cbd5e1' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>
                   {lang === 'zh' ? '機制 1 · 面積比 (A_drum / A_oval)' : 'Mechanism 1 · Area Ratio (A_drum / A_oval)'}

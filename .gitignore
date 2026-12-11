@@ -5,6 +5,7 @@ dist/
 assets/build/
 assets/raw/
 assets/renders/
+assets/work/
 references/
 debug.log
 *.blend1

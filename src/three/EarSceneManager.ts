@@ -224,6 +224,7 @@ export class EarSceneManager {
   private regionGlow: 'outer' | 'middle' | 'inner' | null = null;
   private brainOverlayForced = false;
   private earModelGroup: THREE.Object3D | null = null;
+  private brainModelScene: THREE.Group | null = null;
   private spiralCurvePts: { pos: THREE.Vector3; u: number }[] = [];
   private savedEarCamera: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 
@@ -914,10 +915,12 @@ export class EarSceneManager {
     const gltfLoader = new GLTFLoader().setDRACOLoader(dracoLoader);
 
     try {
-      const [gltf, thicknessTex] = await Promise.all([
+      const [gltf, thicknessTex, brainGltf] = await Promise.all([
         gltfLoader.loadAsync(`${import.meta.env.BASE_URL}assets/human_ear.glb`),
         texLoader.loadAsync(`${import.meta.env.BASE_URL}assets/pinna_thickness.png`).catch(() => null),
+        gltfLoader.loadAsync(`${import.meta.env.BASE_URL}assets/brain_cortex.glb`).catch(() => null),
       ]);
+      this.brainModelScene = brainGltf?.scene ?? null;
 
       if (this.disposed) {
         thicknessTex?.dispose();
@@ -1225,7 +1228,7 @@ export class EarSceneManager {
     this.cortiStage.build();
     this.scene.add(this.cortiStage.group);
 
-    this.brainCortex.build(this.audNerveEndW);
+    this.brainCortex.build(this.audNerveEndW, this.brainModelScene);
     this.scene.add(this.brainCortex.group);
 
     const eustBox = getWorldBox('Eustachian_Tube');
@@ -1548,16 +1551,17 @@ export class EarSceneManager {
     this.boneConductionGroup.visible = isEar && this.motionEnabled && prof.bypassOuterMiddle;
     this.neuralGroup.visible =
       isEar && this.motionEnabled && this.neuralVisible && this.activeTab !== 'pressure' && this.balanceAxis === 'none';
+    this.brainCortex.group.visible =
+      isEar &&
+      this.neuralVisible &&
+      (this.brainOverlayForced || this.activeTab === 'transduction' || this.singlePulseActive);
     this.cortexNodeGroup.visible =
       isEar &&
       this.motionEnabled &&
       this.neuralVisible &&
       (this.activeTab === 'transduction' || this.singlePulseActive) &&
-      !this.brainOverlayForced;
-    this.brainCortex.group.visible =
-      isEar &&
-      this.neuralVisible &&
-      (this.brainOverlayForced || this.activeTab === 'transduction' || this.singlePulseActive);
+      !this.brainOverlayForced &&
+      !this.brainCortex.group.visible;
     this.windowArrowsGroup.visible =
       isEar &&
       this.motionEnabled &&

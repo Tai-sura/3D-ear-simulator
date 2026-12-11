@@ -699,220 +699,220 @@ export class CortiMicroStage {
 }
 
 // ============================================================================
-// 4. Translucent 3D Head Silhouette + Smooth Gyri Brain, Brainstem & Temporal Lobe
+// 4. Anatomical Z-Anatomy 3D Human Brain, Brainstem & Primary Auditory Cortex
 // ============================================================================
 export class BrainCortexModule {
   public readonly group = new THREE.Group();
   private temporalMat: THREE.MeshPhysicalMaterial | null = null;
-  private temporalHalo: THREE.Mesh | null = null;
+  private cortexRimMat: THREE.MeshBasicMaterial | null = null;
+  private cortexRimMesh: THREE.Mesh | null = null;
+  private relayMeshes: THREE.Mesh[] = [];
+  private pathwayTubeMat: THREE.MeshBasicMaterial | null = null;
   private ascendingBeads: THREE.InstancedMesh | null = null;
   private beadCurves: THREE.CatmullRomCurve3[] = [];
   private tmpObj = new THREE.Object3D();
 
-  public build(audNerveEndW: THREE.Vector3): void {
-    this.group.position.set(audNerveEndW.x + 0.34, audNerveEndW.y + 0.14, audNerveEndW.z - 0.04);
+  public build(audNerveEndW: THREE.Vector3, brainScene: THREE.Group | null = null): void {
+    this.group.position.copy(audNerveEndW);
     this.group.visible = false;
 
-    // 1. Sculpted Lateral Cranial Silhouette (craniofacial contour instead of plain sphere)
-    const headGeo = new THREE.SphereGeometry(0.42, 36, 28);
-    const hPos = headGeo.getAttribute('position');
-    const hv = new THREE.Vector3();
-    for (let i = 0; i < hPos.count; i++) {
-      hv.set(hPos.getX(i), hPos.getY(i), hPos.getZ(i));
-      const yn = hv.y / 0.42;
-      // Cranium widens superiorly, tapers subtly inferiorly toward lower jaw/occiput
-      const jawTaper = yn < 0 ? 1.0 + yn * 0.22 : 1.0 + Math.sin(yn * Math.PI * 0.7) * 0.08;
-      hv.x *= 1.12 * jawTaper;
-      hv.y *= 1.24;
-      hv.z *= 0.86 * jawTaper;
-      if (yn < -0.25 && hv.x > 0) hv.y -= 0.04 * (hv.x / 0.42);
-      hPos.setXYZ(i, hv.x, hv.y, hv.z);
+    // Exact local pathway anchors aligned with brain_cortex_meta.json
+    const ponsEntry = new THREE.Vector3(0.4822, -0.02, 0.0);
+    const midbrainRelay = new THREE.Vector3(0.6004, 0.1735, -0.014);
+    const thalamusRelay = new THREE.Vector3(0.44, 0.25, -0.045);
+    const audCenter = new THREE.Vector3(0.2575, 0.3234, -0.0885);
+    const audOuter = new THREE.Vector3(0.16, 0.2876, -0.1628);
+
+    if (brainScene) {
+      brainScene.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+
+        const srcMat = obj.material as THREE.MeshStandardMaterial;
+        const map = srcMat?.map ?? null;
+        const roughMap = srcMat?.roughnessMap ?? null;
+
+        if (obj.name.includes('Brain_Auditory_Cortex')) {
+          this.temporalMat = new THREE.MeshPhysicalMaterial({
+            color: 0xffffff,
+            map,
+            roughnessMap: roughMap,
+            roughness: 0.32,
+            metalness: 0.02,
+            clearcoat: 0.38,
+            clearcoatRoughness: 0.25,
+            emissive: new THREE.Color(0xf59e0b),
+            emissiveMap: map,
+            emissiveIntensity: 0.42,
+          });
+          obj.material = this.temporalMat;
+
+          const box = new THREE.Box3().setFromObject(obj);
+          box.getCenter(audCenter);
+          audOuter.set(box.min.x + 0.02, audCenter.y - 0.02, audCenter.z - 0.06);
+        } else if (obj.name.includes('Brain_Brainstem')) {
+          obj.material = new THREE.MeshPhysicalMaterial({
+            color: 0xffffff,
+            map,
+            roughnessMap: roughMap,
+            roughness: 0.38,
+            metalness: 0.01,
+            clearcoat: 0.20,
+            clearcoatRoughness: 0.35,
+          });
+          const box = new THREE.Box3().setFromObject(obj);
+          const bsCenter = new THREE.Vector3();
+          box.getCenter(bsCenter);
+          ponsEntry.set(box.min.x + 0.04, box.min.y + (box.max.y - box.min.y) * 0.48, bsCenter.z);
+          midbrainRelay.set(bsCenter.x, box.max.y - 0.08, bsCenter.z);
+        } else if (obj.name.includes('Brain_Cerebellum')) {
+          obj.material = new THREE.MeshPhysicalMaterial({
+            color: 0xffffff,
+            map,
+            roughnessMap: roughMap,
+            roughness: 0.44,
+            metalness: 0.01,
+            clearcoat: 0.18,
+            clearcoatRoughness: 0.38,
+          });
+        } else {
+          // Brain_Cerebrum cortical lobes with baked sulci crevices
+          obj.material = new THREE.MeshPhysicalMaterial({
+            color: 0xffffff,
+            map,
+            roughnessMap: roughMap,
+            roughness: 0.40,
+            metalness: 0.01,
+            clearcoat: 0.26,
+            clearcoatRoughness: 0.30,
+          });
+        }
+      });
+
+      this.group.add(brainScene);
     }
-    headGeo.computeVertexNormals();
-    const headMat = new THREE.MeshPhysicalMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0369a1,
-      emissiveIntensity: 0.18,
-      roughness: 0.20,
-      transparent: true,
-      opacity: 0.13,
-      depthWrite: false,
-      side: THREE.FrontSide,
-    });
-    const headShell = new THREE.Mesh(headGeo, headMat);
-    headShell.position.set(0.08, 0.02, 0.02);
-    headShell.renderOrder = 10;
 
-    // 2. Smooth High-Res Gyri/Sulci Cerebrum with vertex-colored sulcus crevice shading
-    const brainGeo = new THREE.SphereGeometry(0.28, 48, 36);
-    const bPos = brainGeo.getAttribute('position');
-    const bColors = new Float32Array(bPos.count * 3);
-    const colSulcus = new THREE.Color(0x9a5b58);
-    const colGyrus = new THREE.Color(0xf0c4b6);
-    const cTmp = new THREE.Color();
-    const v = new THREE.Vector3();
-    for (let i = 0; i < bPos.count; i++) {
-      v.set(bPos.getX(i), bPos.getY(i), bPos.getZ(i));
-      const wave =
-        Math.sin(v.x * 22.0 + v.z * 9.0) * Math.cos(v.y * 20.0) * 0.68 +
-        Math.cos(v.z * 28.0 - v.y * 16.0) * 0.35;
-      const gyri = 1.0 + 0.068 * Math.sin(v.x * 22.0 + v.z * 9.0) * Math.cos(v.y * 20.0) + 0.035 * Math.cos(v.z * 28.0 - v.y * 16.0);
-      v.multiplyScalar(gyri);
-      v.x *= 1.20;
-      v.y *= 0.90;
-      v.z *= 0.86;
-      bPos.setXYZ(i, v.x, v.y, v.z);
-      const tCol = THREE.MathUtils.clamp(wave * 0.5 + 0.5, 0, 1);
-      cTmp.copy(colSulcus).lerp(colGyrus, tCol);
-      bColors[i * 3] = cTmp.r;
-      bColors[i * 3 + 1] = cTmp.g;
-      bColors[i * 3 + 2] = cTmp.b;
-    }
-    brainGeo.setAttribute('color', new THREE.BufferAttribute(bColors, 3));
-    brainGeo.computeVertexNormals();
-    const brainMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      emissive: 0x7c2d12,
-      emissiveIntensity: 0.06,
-      roughness: 0.36,
-      clearcoat: 0.32,
-      transparent: true,
-      opacity: 0.84,
-    });
-    const cerebrum = new THREE.Mesh(brainGeo, brainMat);
-    cerebrum.position.set(0.08, 0.14, 0.02);
-
-    // 3. Cerebellum tucked posteriorly/inferiorly
-    const cerebGeo = new THREE.SphereGeometry(0.108, 24, 18);
-    cerebGeo.scale(1.14, 0.80, 0.90);
-    const cerebMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe6b5a5,
-      emissive: 0x7c2d12,
-      emissiveIntensity: 0.06,
-      roughness: 0.38,
-      transparent: true,
-      opacity: 0.80,
-    });
-    const cereb = new THREE.Mesh(cerebGeo, cerebMat);
-    cereb.position.set(0.18, -0.07, -0.10);
-
-    // 4. Smooth Brainstem curve connecting directly from Auditory_Nerve exit into thalamus/cortex
-    const stemCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.34, -0.14, 0.04),
-      new THREE.Vector3(-0.14, -0.14, 0.03),
-      new THREE.Vector3(0.02, -0.02, 0.02),
-      new THREE.Vector3(0.05, 0.12, 0.08),
+    // 1. Intracranial CN VIII Vestibulocochlear Nerve bridge docking flush from Auditory_Nerve (0,0,0) into Pons
+    const bridgeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.03, 0.0, 0.0),
+      new THREE.Vector3(ponsEntry.x * 0.45, ponsEntry.y * 0.35, ponsEntry.z * 0.4),
+      new THREE.Vector3(ponsEntry.x + 0.04, ponsEntry.y, ponsEntry.z),
     ]);
-    const stemGeo = new THREE.TubeGeometry(stemCurve, 28, 0.044, 14, false);
-    const stemMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf1d5c8,
-      emissive: 0x0369a1,
-      emissiveIntensity: 0.12,
-      roughness: 0.36,
-      transparent: true,
-      opacity: 0.82,
+    const bridgeGeo = new THREE.TubeGeometry(bridgeCurve, 20, 0.024, 12, false);
+    const bridgeMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf1da8b,
+      emissive: 0xca8a04,
+      emissiveIntensity: 0.16,
+      roughness: 0.42,
+      clearcoat: 0.2,
     });
-    const brainstem = new THREE.Mesh(stemGeo, stemMat);
+    const nerveBridge = new THREE.Mesh(bridgeGeo, bridgeMat);
 
-    // 5. Molded Gyri Temporal Lobe (Auditory Cortex) with crisp sulcus shading
-    const tempGeo = new THREE.SphereGeometry(0.115, 28, 22);
-    const tPos = tempGeo.getAttribute('position');
-    const tColors = new Float32Array(tPos.count * 3);
-    const tSulcus = new THREE.Color(0xb45309);
-    const tGyrus = new THREE.Color(0xfde68a);
-    for (let i = 0; i < tPos.count; i++) {
-      v.set(tPos.getX(i), tPos.getY(i), tPos.getZ(i));
-      const tWave = Math.sin(v.x * 24.0 + v.z * 10.0) * Math.cos(v.y * 22.0);
-      const fold = 1.0 + 0.055 * tWave;
-      v.multiplyScalar(fold);
-      v.x *= 1.32;
-      v.y *= 0.72;
-      v.z *= 0.65;
-      tPos.setXYZ(i, v.x, v.y, v.z);
-      cTmp.copy(tSulcus).lerp(tGyrus, THREE.MathUtils.clamp(tWave * 0.5 + 0.5, 0, 1));
-      tColors[i * 3] = cTmp.r;
-      tColors[i * 3 + 1] = cTmp.g;
-      tColors[i * 3 + 2] = cTmp.b;
-    }
-    tempGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
-    tempGeo.computeVertexNormals();
-    this.temporalMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.42,
-      roughness: 0.28,
-      clearcoat: 0.45,
-      transparent: true,
-      opacity: 0.88,
-    });
-    const tempLobe = new THREE.Mesh(tempGeo, this.temporalMat);
-    tempLobe.position.set(0.05, 0.08, 0.195);
+    // 2. Ascending Auditory Pathway Tract (Auditory Nerve -> Cochlear Nucleus -> Midbrain -> Thalamus -> Auditory Cortex)
+    const pathwayCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.02, 0.0, 0.0),
+      ponsEntry.clone(),
+      midbrainRelay.clone(),
+      thalamusRelay.clone(),
+      audCenter.clone(),
+      audOuter.clone(),
+    ]);
+    this.beadCurves = [pathwayCurve];
 
-    const haloGeo = new THREE.SphereGeometry(0.155, 20, 16);
-    haloGeo.scale(1.36, 0.82, 0.72);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xfde047,
+    const tubeGeo = new THREE.TubeGeometry(pathwayCurve, 48, 0.0085, 8, false);
+    this.pathwayTubeMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
       transparent: true,
-      opacity: 0.20,
+      opacity: 0.42,
+      depthTest: false,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    this.temporalHalo = new THREE.Mesh(haloGeo, haloMat);
-    this.temporalHalo.position.copy(tempLobe.position);
-    this.temporalHalo.renderOrder = 11;
+    const pathwayTube = new THREE.Mesh(tubeGeo, this.pathwayTubeMat);
+    pathwayTube.userData.noAO = true;
+    pathwayTube.renderOrder = 11;
 
-    // 6. 14 ascending golden electrical impulse beads along brainstem -> temporal lobe auditory cortex
-    this.beadCurves = [
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.34, -0.14, 0.04),
-        new THREE.Vector3(-0.12, -0.11, 0.07),
-        new THREE.Vector3(0.01, 0.01, 0.14),
-        new THREE.Vector3(0.05, 0.08, 0.195),
-      ]),
-    ];
-    const bGeo = new THREE.SphereGeometry(0.017, 10, 10);
+    // 3. Synaptic Relay Nodes (Pons / Inferior Colliculus / Thalamus -> Cortex)
+    const relayPts = [ponsEntry, midbrainRelay, thalamusRelay];
+    const relayGeo = new THREE.SphereGeometry(0.020, 12, 12);
+    this.relayMeshes = relayPts.map((pt) => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.78,
+        depthTest: false,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const m = new THREE.Mesh(relayGeo, mat);
+      m.position.copy(pt);
+      m.userData.noAO = true;
+      m.renderOrder = 12;
+      return m;
+    });
+
+    // 4. Clean Surface Ring Beacon on Primary Auditory Cortex (no bulky sphere bubble)
+    const ringGeo = new THREE.RingGeometry(0.065, 0.088, 36);
+    this.cortexRimMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.cortexRimMesh = new THREE.Mesh(ringGeo, this.cortexRimMat);
+    this.cortexRimMesh.position.copy(audOuter).add(new THREE.Vector3(-0.015, 0.0, 0.0));
+    this.cortexRimMesh.rotation.y = Math.PI * 0.5;
+    this.cortexRimMesh.userData.noAO = true;
+    this.cortexRimMesh.renderOrder = 12;
+
+    // 5. 18 ascending golden action-potential impulse beads along ascending pathway
+    const bGeo = new THREE.SphereGeometry(0.015, 10, 10);
     const bMat = new THREE.MeshBasicMaterial({
       color: 0xfef08a,
       transparent: true,
       opacity: 0.96,
+      depthTest: false,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    this.ascendingBeads = new THREE.InstancedMesh(bGeo, bMat, 14);
-    this.ascendingBeads.renderOrder = 12;
+    this.ascendingBeads = new THREE.InstancedMesh(bGeo, bMat, 18);
+    this.ascendingBeads.userData.noAO = true;
+    this.ascendingBeads.renderOrder = 13;
 
-    this.group.add(headShell, cerebrum, cereb, brainstem, tempLobe, this.temporalHalo, this.ascendingBeads);
-    markNoAO(this.group);
+    this.group.add(nerveBridge, pathwayTube, ...this.relayMeshes, this.cortexRimMesh, this.ascendingBeads);
   }
 
   public update(simTime: number, pulseStrength: number, hotPulse: boolean, motionEnabled: boolean): void {
     if (!this.group.visible) return;
-    const boost = hotPulse ? 1.55 : 1.0;
-    const osc = 0.82 + 0.18 * Math.sin(simTime * 1.4);
+    const boost = hotPulse ? 1.5 : 1.0;
+    const osc = 0.84 + 0.16 * Math.sin(simTime * 1.8);
 
     if (this.temporalMat) {
-      this.temporalMat.emissiveIntensity = THREE.MathUtils.clamp((0.28 + 0.32 * pulseStrength) * boost * osc, 0.18, 0.95);
+      this.temporalMat.emissiveIntensity = THREE.MathUtils.clamp((0.28 + 0.42 * pulseStrength) * boost * osc, 0.22, 1.05);
     }
-    if (this.temporalHalo) {
-      this.temporalHalo.scale.set(
-        1.36 * (1.0 + 0.14 * Math.sin(simTime * 1.1) * boost),
-        0.82 * (1.0 + 0.14 * Math.sin(simTime * 1.1) * boost),
-        0.72
-      );
-      (this.temporalHalo.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.clamp(
-        0.14 + 0.24 * pulseStrength * boost,
-        0.08,
-        0.46
-      );
+    if (this.pathwayTubeMat) {
+      this.pathwayTubeMat.opacity = THREE.MathUtils.clamp(0.28 + 0.26 * pulseStrength * boost, 0.2, 0.62);
+    }
+    for (let idx = 0; idx < this.relayMeshes.length; idx++) {
+      const m = this.relayMeshes[idx];
+      const wave = 0.85 + 0.22 * Math.sin(simTime * 2.6 - idx * 1.1);
+      m.scale.setScalar(wave * (0.85 + 0.25 * pulseStrength));
+      (m.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.clamp(0.55 + 0.35 * pulseStrength * boost, 0.4, 0.95);
+    }
+    if (this.cortexRimMesh && this.cortexRimMat) {
+      const s = 0.92 + 0.22 * Math.sin(simTime * 2.0) * boost;
+      this.cortexRimMesh.scale.setScalar(s);
+      this.cortexRimMat.opacity = THREE.MathUtils.clamp(0.32 + 0.45 * pulseStrength * boost, 0.25, 0.88);
     }
     if (this.ascendingBeads && this.beadCurves[0]) {
       const curve = this.beadCurves[0];
-      for (let i = 0; i < 14; i++) {
-        const u = ((motionEnabled ? simTime * (0.36 + 0.16 * pulseStrength) : 0.25) + i / 14) % 1.0;
+      for (let i = 0; i < 18; i++) {
+        const u = ((motionEnabled ? simTime * (0.38 + 0.16 * pulseStrength) : 0.28) + i / 18) % 1.0;
         curve.getPoint(u, this.tmpObj.position);
-        this.tmpObj.scale.setScalar(Math.sin(u * Math.PI) * (0.75 + 0.55 * pulseStrength * boost));
+        this.tmpObj.scale.setScalar(Math.sin(u * Math.PI) * (0.72 + 0.55 * pulseStrength * boost));
         this.tmpObj.updateMatrix();
         this.ascendingBeads.setMatrixAt(i, this.tmpObj.matrix);
       }

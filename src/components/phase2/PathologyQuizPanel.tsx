@@ -307,6 +307,12 @@ export const PathologyQuizPanel: React.FC<PathologyQuizPanelProps> = ({
               style={{ width: '100%', height: 'auto', display: 'block' }}
             >
               <title>{lang === 'zh' ? '臨床聽力圖與 4 kHz NIHL 切跡' : 'Clinical Audiogram & 4 kHz Notch'}</title>
+              <defs>
+                <linearGradient id="agAreaGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor={activePathology.color} stopOpacity="0.06" />
+                  <stop offset="100%" stopColor={activePathology.color} stopOpacity="0.34" />
+                </linearGradient>
+              </defs>
               {/* Normal hearing band 0..20 dB HL */}
               <rect x={padL} y={padT} width={plotW} height={agHlToY(20) - padT} fill="rgba(45, 212, 191, 0.10)" />
               <text x={agW - padR - 4} y={agHlToY(20) - 4} textAnchor="end" fill="rgba(94, 234, 212, 0.78)" fontSize="8">
@@ -331,6 +337,12 @@ export const PathologyQuizPanel: React.FC<PathologyQuizPanelProps> = ({
                 </g>
               ))}
 
+              {/* Shaded Loss Envelope Area */}
+              <polygon
+                points={`${agFreqToX(AUDIOGRAM_FREQS[0]).toFixed(1)},${agHlToY(0).toFixed(1)} ${AUDIOGRAM_FREQS.map((f, i) => `${agFreqToX(f).toFixed(1)},${agHlToY(activeAudiogram[i]).toFixed(1)}`).join(' ')} ${agFreqToX(AUDIOGRAM_FREQS[AUDIOGRAM_FREQS.length - 1]).toFixed(1)},${agHlToY(0).toFixed(1)}`}
+                fill="url(#agAreaGrad)"
+              />
+
               {/* Active Pathology Threshold Polyline */}
               <polyline
                 points={AUDIOGRAM_FREQS.map((f, i) => `${agFreqToX(f).toFixed(1)},${agHlToY(activeAudiogram[i]).toFixed(1)}`).join(' ')}
@@ -351,9 +363,21 @@ export const PathologyQuizPanel: React.FC<PathologyQuizPanelProps> = ({
               ))}
 
               {pathology === 'nihl' && (
-                <text x={agFreqToX(4000) - 6} y={agHlToY(58) + 15} textAnchor="middle" fill="#fca5a5" fontSize="8.8" fontWeight="700">
-                  {lang === 'zh' ? '4 kHz 切跡（基底膜基部）' : '4 kHz Notch (Cochlea Base)'}
-                </text>
+                <>
+                  <line
+                    x1={agFreqToX(4000)}
+                    y1={agHlToY(20)}
+                    x2={agFreqToX(4000)}
+                    y2={agHlToY(58)}
+                    stroke="#f87171"
+                    strokeWidth="1.2"
+                    strokeDasharray="3 2"
+                    opacity="0.7"
+                  />
+                  <text x={agFreqToX(4000) - 6} y={agHlToY(58) + 15} textAnchor="middle" fill="#fca5a5" fontSize="8.8" fontWeight="700">
+                    {lang === 'zh' ? '4 kHz 切跡（基底膜基部）' : '4 kHz Notch (Cochlea Base)'}
+                  </text>
+                </>
               )}
             </svg>
           </div>

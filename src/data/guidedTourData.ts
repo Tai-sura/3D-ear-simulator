@@ -229,7 +229,7 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
     microView: 'ear',
     spotlightParts: ['Auditory_Nerve'],
     regionGlow: null,
-    cameraPos: [1.12, 0.20, 4.15],
-    cameraTarget: [1.18, 0.08, 0.06],
+    cameraPos: [1.06, 0.34, 4.75],
+    cameraTarget: [1.22, 0.22, 0.06],
   },
 ];

@@ -291,6 +291,17 @@ async function run() {
     shots.tab_cochlea = await probeMetrics(page, false);
     await page.screenshot({ path: path.join(OUT_DIR, 'web_p2_cochlea.png') });
 
+    // 12b. Toggle 3-Chamber Cross-Section View inside CochleaPitchPanel
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.textContent && (b.textContent.includes('三腔橫切面') || b.textContent.includes('Cross-Section'))
+      );
+      if (btn) btn.click();
+    });
+    await new Promise((r) => setTimeout(r, 350));
+    shots.tab_cochlea_cross = await probeMetrics(page, false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'web_p2_cochlea_cross.png') });
+
     // 13. Phase 2 Tab: Pathologies (Desktop 1440x900, click Bone Conduction card)
     await page.goto(`http://127.0.0.1:${port}/?tab=pathology`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => window.__ready === true, { timeout: 25000 });
@@ -339,12 +350,12 @@ async function run() {
       window.__app.setSpotlightParts(['Auditory_Nerve']);
       window.__app.flyAlongSpline(
         [
-          [1.10, 0.20, 4.12],
-          [1.12, 0.20, 4.15],
+          [1.04, 0.34, 4.72],
+          [1.06, 0.34, 4.75],
         ],
         [
-          [1.16, 0.08, 0.06],
-          [1.18, 0.08, 0.06],
+          [1.20, 0.22, 0.06],
+          [1.22, 0.22, 0.06],
         ],
         0.55
       );

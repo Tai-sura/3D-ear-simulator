@@ -24,7 +24,7 @@ interface CochleaPitchPanelProps {
   onToggleAudio: () => void;
 }
 
-const HAIR_CELL_COUNT = 16;
+const HAIR_CELL_COUNT = 18;
 
 function bekesyEnvelope(u: number, peak: number): number {
   const d = u - peak;
@@ -47,6 +47,7 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
   onToggleAudio,
 }) => {
   const [animT, setAnimT] = useState(0);
+  const [diagramTab, setDiagramTab] = useState<'unrolled' | 'cross'>('unrolled');
 
   useEffect(() => {
     if (!motionEnabled) return;
@@ -68,36 +69,43 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
   const peak2 = secondFrequencyHz !== null ? freqToBasilarNorm(secondFrequencyHz) : null;
   const isNihl = pathology === 'nihl';
 
-  const xBase = 58;
-  const xApex = 374;
+  // Unrolled cochlea SVG geometry (viewBox 0 0 460 248)
+  const xBase = 74;
+  const xApex = 384;
   const spanX = xApex - xBase;
-  const membraneY = 104;
+  const membraneY = 126;
 
-  const ovalOut = motionEnabled ? Math.sin(animT * 2.2) * 4.5 : 0;
+  const ovalOut = motionEnabled ? Math.sin(animT * 2.4) * 4.2 : 0;
   const roundOut = -ovalOut;
 
   const memPoints: string[] = [];
   const memPoints2: string[] = [];
   const envUpperPts: string[] = [];
   const envLowerPts: string[] = [];
-  for (let i = 0; i <= 64; i++) {
-    const u = i / 64;
+  const taperTopPts: string[] = [];
+  const taperBotPts: string[] = [];
+  for (let i = 0; i <= 68; i++) {
+    const u = i / 68;
     const px = xBase + u * spanX;
     const basalDamaged = isNihl && u < 0.34;
     const ampScale = basalDamaged ? 0.14 : pathology === 'conductiveLoss' ? 0.25 : 1.0;
     const env1 = bekesyEnvelope(u, peak1);
-    const w1 = env1 * Math.sin(u * 26 - animT * 3.0) * 12.5 * ampScale;
+    const w1 = env1 * Math.sin(u * 26 - animT * 3.0) * 10.5 * ampScale;
     const env2 = peak2 !== null ? bekesyEnvelope(u, peak2) : 0;
-    const w2 = peak2 !== null ? env2 * Math.sin(u * 14 - animT * 2.1) * 10.5 * ampScale : 0;
-    const disp = motionEnabled ? w1 : env1 * 7.5 * ampScale;
+    const w2 = peak2 !== null ? env2 * Math.sin(u * 14 - animT * 2.1) * 9.0 * ampScale : 0;
+    const disp = motionEnabled ? w1 : env1 * 6.5 * ampScale;
     memPoints.push(`${px.toFixed(1)},${(membraneY + disp).toFixed(1)}`);
     if (peak2 !== null) {
-      const disp2 = motionEnabled ? w2 : env2 * 6.5 * ampScale;
+      const disp2 = motionEnabled ? w2 : env2 * 5.8 * ampScale;
       memPoints2.push(`${px.toFixed(1)},${(membraneY + disp2).toFixed(1)}`);
     }
-    const maxEnvAmp = Math.max(env1 * 12.5, env2 * 10.5) * ampScale;
+    const maxEnvAmp = Math.max(env1 * 10.5, env2 * 9.0) * ampScale;
     envUpperPts.push(`${px.toFixed(1)},${(membraneY - maxEnvAmp).toFixed(1)}`);
     envLowerPts.unshift(`${px.toFixed(1)},${(membraneY + maxEnvAmp).toFixed(1)}`);
+
+    const halfW = 1.8 + u * 6.2;
+    taperTopPts.push(`${px.toFixed(1)},${(membraneY - halfW).toFixed(1)}`);
+    taperBotPts.unshift(`${px.toFixed(1)},${(membraneY + halfW).toFixed(1)}`);
   }
 
   const peakX1 = xBase + peak1 * spanX;
@@ -109,6 +117,18 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
   const magDamaged = isNihl && frequencyHz >= 2500;
   const magOsc = motionEnabled && !magDamaged ? Math.sin(animT * 3.2) : 0;
   const magSparkOn = motionEnabled && !magDamaged && Math.abs(magOsc) > 0.35;
+
+  const tonotopicTicks = [
+    { hz: '20 kHz', u: 0.04, col: '#fb7185' },
+    { hz: '4 kHz', u: freqToBasilarNorm(4000), col: '#f59e0b' },
+    { hz: '1 kHz', u: freqToBasilarNorm(1000), col: '#2dd4bf' },
+    { hz: '250 Hz', u: freqToBasilarNorm(250), col: '#38bdf8' },
+    { hz: '20 Hz', u: 0.96, col: '#818cf8' },
+  ];
+
+  // Helper for Organ of Corti curved stereocilia hairs (4 graduated cilia per cell)
+  const outerHairCellsX = [116, 152, 188];
+  const innerHairCellX = 278;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -193,155 +213,461 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
         </div>
       )}
 
-      {/* 2D Unrolled Cochlea SVG */}
+      {/* 2D Medical Cochlea Illustration Card (Unrolled 3-Chamber + Toggleable Cross-Section) */}
       <div
         style={{
           borderRadius: '8px',
           background: '#070d18',
-          border: '1px solid rgba(45, 212, 191, 0.25)',
+          border: '1px solid rgba(45, 212, 191, 0.28)',
           padding: '8px',
         }}
       >
-        <svg
-          viewBox="0 0 420 218"
-          role="img"
-          aria-label={
-            lang === 'zh'
-              ? `耳蝸展開圖：主頻 ${frequencyHz} Hz 於基底膜對應位置振動並刺激該處感覺毛細胞`
-              : `Unrolled cochlea diagram showing basilar membrane resonance at ${frequencyHz} Hz`
-          }
-          style={{ width: '100%', height: 'auto', display: 'block' }}
-        >
-          <title>{lang === 'zh' ? '耳蝸展開剖面與基底膜頻率分辨圖' : 'Unrolled Cochlea & Frequency Discrimination Map'}</title>
-          <path
-            d={`M 54 44 L 368 44 A 60 60 0 0 1 368 164 L 54 164 Z`}
-            fill="rgba(14, 116, 144, 0.22)"
-            stroke="#38bdf8"
-            strokeWidth="1.8"
-          />
-          <rect x="54" y="88" width={spanX + 8} height="32" rx="14" fill="rgba(45, 212, 191, 0.14)" />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px', gap: '6px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '10.8px', fontWeight: 700, color: '#99f6e4' }}>
+            {diagramTab === 'unrolled'
+              ? lang === 'zh'
+                ? '耳蝸三腔展開解剖圖（前庭階・蝸管・鼓階）'
+                : 'Unrolled 3-Chamber Cochlea Anatomy'
+              : lang === 'zh'
+              ? '耳蝸管道橫切面（骨迷路壁・三腔・蓋膜・柯蒂氏器）'
+              : 'Cochlear Duct 3-Chamber Cross-Section'}
+          </span>
+          <div style={{ display: 'flex', background: 'rgba(15, 23, 42, 0.9)', borderRadius: '6px', padding: '2px', border: '1px solid rgba(148,163,184,0.22)' }}>
+            <button
+              type="button"
+              onClick={() => setDiagramTab('unrolled')}
+              style={{
+                padding: '2.5px 7px',
+                borderRadius: '4px',
+                fontSize: '10px',
+                fontWeight: diagramTab === 'unrolled' ? 700 : 500,
+                cursor: 'pointer',
+                border: 'none',
+                color: diagramTab === 'unrolled' ? '#060a12' : '#94a3b8',
+                background: diagramTab === 'unrolled' ? '#2dd4bf' : 'transparent',
+              }}
+            >
+              {lang === 'zh' ? '展開圖' : 'Unrolled'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDiagramTab('cross')}
+              style={{
+                padding: '2.5px 7px',
+                borderRadius: '4px',
+                fontSize: '10px',
+                fontWeight: diagramTab === 'cross' ? 700 : 500,
+                cursor: 'pointer',
+                border: 'none',
+                color: diagramTab === 'cross' ? '#060a12' : '#94a3b8',
+                background: diagramTab === 'cross' ? '#38bdf8' : 'transparent',
+              }}
+            >
+              {lang === 'zh' ? '三腔橫切面' : 'Cross-Section'}
+            </button>
+          </div>
+        </div>
 
-          <text x="165" y="58" fill="#7dd3fc" fontSize="9.5" fontWeight="600">
-            {lang === 'zh' ? '上管（外淋巴）→' : 'Upper Canal (Perilymph) →'}
-          </text>
-          <text x="165" y="156" fill="#7dd3fc" fontSize="9.5" fontWeight="600">
-            {lang === 'zh' ? '← 下管（外淋巴）' : '← Lower Canal (Perilymph)'}
-          </text>
+        {diagramTab === 'unrolled' ? (
+          <svg
+            viewBox="0 0 460 248"
+            role="img"
+            aria-label={
+              lang === 'zh'
+                ? `耳蝸三腔展開解剖圖：主頻 ${frequencyHz} Hz 於基底膜對應位置產生行波共振並刺激感覺毛細胞`
+                : `Unrolled 3-chamber cochlea diagram showing basilar membrane resonance at ${frequencyHz} Hz`
+            }
+            style={{ width: '100%', height: 'auto', display: 'block' }}
+          >
+            <title>{lang === 'zh' ? '耳蝸展開三腔解剖與基底膜頻率分辨圖' : 'Unrolled 3-Chamber Cochlea & Frequency Discrimination Map'}</title>
+            <defs>
+              <linearGradient id="stiffGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#fb7185" />
+                <stop offset="32%" stopColor="#f59e0b" />
+                <stop offset="62%" stopColor="#2dd4bf" />
+                <stop offset="100%" stopColor="#38bdf8" />
+              </linearGradient>
+              <linearGradient id="svChamberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#0284c7" stopOpacity="0.42" />
+                <stop offset="100%" stopColor="#0c4a6e" stopOpacity="0.22" />
+              </linearGradient>
+              <linearGradient id="smChamberGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.26" />
+                <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.16" />
+              </linearGradient>
+              <linearGradient id="stChamberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#0d9488" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="#0f172a" stopOpacity="0.28" />
+              </linearGradient>
+              <linearGradient id="boneCapsuleGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#a89078" stopOpacity="0.26" />
+                <stop offset="50%" stopColor="#6b5b49" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#8c7660" stopOpacity="0.26" />
+              </linearGradient>
+              <marker id="fluidArrowRed" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto-start-reverse">
+                <path d="M 1 2 L 8 5 L 1 8 z" fill="#f87171" />
+              </marker>
+            </defs>
 
-          <path
-            d={`M 62 66 L ${peakX1.toFixed(1)} 66 L ${peakX1.toFixed(1)} 142 L 62 142`}
-            fill="none"
-            stroke="#38bdf8"
-            strokeWidth="1.6"
-            strokeDasharray="6 4"
-            strokeDashoffset={motionEnabled ? -animT * 12 : 0}
-            opacity="0.72"
-          />
+            {/* Tonotopic Stiffness Scale Header */}
+            <text x={xBase} y="13" fill="#fda4af" fontSize="8.8" fontWeight="700">
+              {lang === 'zh' ? '基部 Base（窄硬 · 高頻）' : 'Base (Narrow/Stiff · High f)'}
+            </text>
+            <text x={xApex} y="13" textAnchor="end" fill="#7dd3fc" fontSize="8.8" fontWeight="700">
+              {lang === 'zh' ? '頂部 Apex（寬柔 · 低頻）' : 'Apex (Wide/Flexible · Low f)'}
+            </text>
+            <rect x={xBase} y="18" width={spanX} height="4.5" rx="2.2" fill="url(#stiffGrad)" opacity="0.88" />
+            {tonotopicTicks.map((tk) => {
+              const tx = xBase + tk.u * spanX;
+              return (
+                <g key={tk.hz}>
+                  <line x1={tx} y1="22.5" x2={tx} y2="27" stroke={tk.col} strokeWidth="1" opacity="0.8" />
+                  <text x={tx} y="35" textAnchor="middle" fill={tk.col} fontSize="7.6" fontWeight="600">
+                    {tk.hz}
+                  </text>
+                </g>
+              );
+            })}
 
-          <ellipse cx={54 + ovalOut} cy="66" rx="5.5" ry="15" fill="#5eead4" stroke="#ecfeff" strokeWidth="1.2" />
-          <text x="44" y="34" textAnchor="end" fill="#5eead4" fontSize="9" fontWeight="600">
-            {lang === 'zh' ? '卵圓窗' : 'Oval'}
-          </text>
+            {/* Porous Otic Bony Capsule Outer Wall */}
+            <path
+              d="M 60 44 L 386 44 A 64 64 0 0 1 386 172 L 60 172 L 60 162 L 384 162 A 54 54 0 0 0 384 54 L 60 54 Z"
+              fill="url(#boneCapsuleGrad)"
+              stroke="rgba(214, 194, 165, 0.35)"
+              strokeWidth="1"
+            />
 
-          <ellipse cx={54 + roundOut} cy="142" rx="5.5" ry="15" fill="#fbbf24" stroke="#fef3c7" strokeWidth="1.2" />
-          <text x="44" y="182" textAnchor="end" fill="#fde68a" fontSize="9" fontWeight="600">
-            {lang === 'zh' ? '圓窗' : 'Round'}
-          </text>
+            {/* 1. Upper Chamber: Scala Vestibuli (Perilymph) + Helicotrema Turn */}
+            <path
+              d="M 66 54 L 384 54 A 54 54 0 0 1 434 108 L 414 108 A 34 34 0 0 0 382 90 L 66 90 Z"
+              fill="url(#svChamberGrad)"
+            />
+            {/* 3. Lower Chamber: Scala Tympani (Perilymph) returning from Helicotrema */}
+            <path
+              d="M 434 108 A 54 54 0 0 1 384 162 L 66 162 L 66 126 L 382 126 A 34 34 0 0 0 414 108 Z"
+              fill="url(#stChamberGrad)"
+            />
+            {/* 2. Middle Chamber: Cochlear Duct / Scala Media (Endolymph) */}
+            <path
+              d="M 66 90 L 382 90 A 18 18 0 0 1 382 126 L 66 126 Z"
+              fill="url(#smChamberGrad)"
+            />
 
-          <defs>
-            <linearGradient id="stiffGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#38bdf8" />
-              <stop offset="50%" stopColor="#2dd4bf" />
-              <stop offset="100%" stopColor="#fbbf24" />
-            </linearGradient>
-          </defs>
-          <rect x={xBase} y="24" width={spanX} height="5" rx="2.5" fill="url(#stiffGrad)" opacity="0.75" />
-          <text x={xBase} y="16" fill="#7dd3fc" fontSize="9" fontWeight="600">
-            {lang === 'zh' ? '基部 Base（高頻 · 窄硬）' : 'Base (High f · Stiff)'}
-          </text>
-          <text x={xApex} y="16" textAnchor="end" fill="#fde68a" fontSize="9" fontWeight="600">
-            {lang === 'zh' ? '頂部 Apex（低頻 · 寬柔）' : 'Apex (Low f · Flexible)'}
-          </text>
+            {/* Delicate Reissner's Membrane dividing Upper & Middle Canals */}
+            <line x1="66" y1="90" x2="380" y2="90" stroke="#c4b5fd" strokeWidth="1.2" strokeOpacity="0.72" strokeDasharray="3 1.5" />
+            <text x="380" y="86.5" textAnchor="end" fill="#ddd6fe" fontSize="7.4" fontWeight="600">
+              {lang === 'zh' ? '前庭膜 (Reissner)' : "Reissner's Membrane"}
+            </text>
 
-          {/* Tapered Basilar Wedge Band + Békésy Traveling-Wave Envelope + Dual Waves */}
-          <polygon
-            points={`${xBase},${membraneY - 2.5} ${xApex},${membraneY - 8.5} ${xApex},${membraneY + 8.5} ${xBase},${membraneY + 2.5}`}
-            fill="url(#stiffGrad)"
-            opacity="0.24"
-          />
-          <polygon
-            points={[...envUpperPts, ...envLowerPts].join(' ')}
-            fill="rgba(56, 189, 248, 0.14)"
-          />
-          <polyline points={memPoints.join(' ')} fill="none" stroke="#38bdf8" strokeWidth="2.8" strokeLinecap="round" />
-          {peak2 !== null && (
-            <polyline points={memPoints2.join(' ')} fill="none" stroke="#fbbf24" strokeWidth="2.4" strokeLinecap="round" opacity="0.92" />
-          )}
+            {/* Chamber Labels */}
+            <text x="152" y="67" fill="#bae6fd" fontSize="8.8" fontWeight="700">
+              {lang === 'zh' ? '前庭階 · 上管（外淋巴）' : 'Scala Vestibuli (Perilymph)'}
+            </text>
+            <text x="152" y="102.5" fill="#fde68a" fontSize="8.3" fontWeight="600">
+              {lang === 'zh' ? '蝸管 · 中管（內淋巴）' : 'Cochlear Duct / Scala Media'}
+            </text>
+            <text x="152" y="155" fill="#99f6e4" fontSize="8.8" fontWeight="700">
+              {lang === 'zh' ? '← 鼓階 · 下管（外淋巴）' : '← Scala Tympani (Perilymph)'}
+            </text>
+            <text x="424" y="111" textAnchor="middle" fill="#7dd3fc" fontSize="7.5" fontWeight="600">
+              {lang === 'zh' ? '蝸孔' : 'Helico-'}
+            </text>
+            {lang === 'en' && (
+              <text x="424" y="120" textAnchor="middle" fill="#7dd3fc" fontSize="7.5" fontWeight="600">
+                trema
+              </text>
+            )}
 
-          {Array.from({ length: HAIR_CELL_COUNT }).map((_, i) => {
-            const u = (i + 0.5) / HAIR_CELL_COUNT;
-            const cx = xBase + u * spanX;
-            const basalDamaged = isNihl && u < 0.34;
-            const act1 = bekesyEnvelope(u, peak1);
-            const act2 = peak2 !== null ? bekesyEnvelope(u, peak2) : 0;
-            const act = basalDamaged ? 0 : Math.min(1, act1 + act2);
-            const active = act > 0.42;
-            const isAmberDom = peak2 !== null && act2 > act1;
-            const fillCol = basalDamaged ? '#7f1d1d' : active ? (isAmberDom ? '#fbbf24' : '#38bdf8') : '#334155';
-            const bend = motionEnabled && active ? Math.sin(animT * 3.0) * 3.5 * act : 0;
-            const dotT = (animT * 0.45 + i * 0.1) % 1;
+            {/* Animated Fluid-Pressure Traveling Arrows Crossing at Peak Resonance x(f1) */}
+            <path
+              d={`M 80 73 L ${Math.max(104, peakX1 - 16).toFixed(1)} 73 Q ${(peakX1 + 2).toFixed(1)} 73 ${(peakX1 + 2).toFixed(1)} 104 L ${(peakX1 + 2).toFixed(1)} 135 Q ${(peakX1 + 2).toFixed(1)} 145 ${Math.max(104, peakX1 - 16).toFixed(1)} 145 L 82 145`}
+              fill="none"
+              stroke="#f87171"
+              strokeWidth="1.5"
+              strokeDasharray="6 4"
+              strokeDashoffset={motionEnabled ? -animT * 14 : 0}
+              markerMid="url(#fluidArrowRed)"
+              markerEnd="url(#fluidArrowRed)"
+              opacity="0.86"
+            />
 
-            return (
-              <g key={i}>
-                <rect
-                  x={cx - 3.5 + bend * 0.35}
-                  y={membraneY - 12}
-                  width="7"
-                  height="11"
-                  rx="2.5"
-                  fill={fillCol}
-                  stroke={basalDamaged ? '#f87171' : active ? '#f8fafc' : '#64748b'}
-                  strokeWidth={active ? 1.2 : 0.7}
-                />
-                <path
-                  d={`M ${cx} ${membraneY + 2} Q ${cx + 6} 186, 220 202`}
-                  fill="none"
-                  stroke={active ? fillCol : 'rgba(100,116,139,0.28)'}
-                  strokeWidth={active ? 1.6 : 0.8}
-                />
-                {active && (
-                  <circle
-                    cx={cx + (220 - cx) * dotT}
-                    cy={membraneY + 4 + (200 - (membraneY + 4)) * dotT}
-                    r="2.6"
-                    fill={isAmberDom ? '#fbbf24' : '#7dd3fc'}
+            {/* Stapes Stirrup & Footplate vibrating Oval Window */}
+            <g transform={`translate(${(ovalOut * 0.85).toFixed(2)}, 0)`}>
+              {/* Crus arch */}
+              <path
+                d="M 24 66 C 36 59, 44 58, 59 59 M 24 66 C 36 73, 44 74, 59 73"
+                fill="none"
+                stroke="#e2d5c1"
+                strokeWidth="2.8"
+                strokeLinecap="round"
+              />
+              <ellipse cx="22" cy="66" rx="4" ry="6" fill="#d6c5ad" stroke="#f8fafc" strokeWidth="0.9" />
+              {/* Oval Window footplate */}
+              <ellipse cx="62" cy="66" rx="5.5" ry="13.5" fill="#5eead4" stroke="#ecfeff" strokeWidth="1.3" />
+            </g>
+            <text x="12" y="45" fill="#5eead4" fontSize="8.3" fontWeight="700">
+              {lang === 'zh' ? '鐙骨・卵圓窗' : 'Stapes · Oval'}
+            </text>
+
+            {/* Anti-Phase Elastic Round Window */}
+            <ellipse cx={64 + roundOut} cy="144" rx="5.5" ry="13.5" fill="#fbbf24" stroke="#fef3c7" strokeWidth="1.3" />
+            <text x="12" y="185" fill="#fde68a" fontSize="8.3" fontWeight="700">
+              {lang === 'zh' ? '圓窗（反相釋壓）' : 'Round Window'}
+            </text>
+
+            {/* Tapered Stiffness Basilar Membrane Wedge + Békésy Envelope + Traveling Waves */}
+            <polygon
+              points={[...taperTopPts, ...taperBotPts].join(' ')}
+              fill="url(#stiffGrad)"
+              opacity="0.26"
+            />
+            <polygon points={[...envUpperPts, ...envLowerPts].join(' ')} fill="rgba(56, 189, 248, 0.16)" />
+            <polyline points={memPoints.join(' ')} fill="none" stroke="#38bdf8" strokeWidth="2.5" strokeLinecap="round" />
+            {peak2 !== null && (
+              <polyline points={memPoints2.join(' ')} fill="none" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" opacity="0.92" />
+            )}
+
+            {/* Organ of Corti Hair Cells + Converging Golden Cochlear Nerve Afferents */}
+            <path d="M 150 220 Q 230 225 320 220" fill="none" stroke="rgba(251, 191, 36, 0.35)" strokeWidth="4" strokeLinecap="round" />
+            {Array.from({ length: HAIR_CELL_COUNT }).map((_, i) => {
+              const u = (i + 0.5) / HAIR_CELL_COUNT;
+              const cx = xBase + u * spanX;
+              const basalDamaged = isNihl && u < 0.34;
+              const act1 = bekesyEnvelope(u, peak1);
+              const act2 = peak2 !== null ? bekesyEnvelope(u, peak2) : 0;
+              const act = basalDamaged ? 0 : Math.min(1, act1 + act2);
+              const active = act > 0.42;
+              const isAmberDom = peak2 !== null && act2 > act1;
+              const fillCol = basalDamaged ? '#7f1d1d' : active ? (isAmberDom ? '#fbbf24' : '#38bdf8') : '#334155';
+              const bend = motionEnabled && active ? Math.sin(animT * 3.0) * 3.2 * act : 0;
+              const dotT = (animT * 0.48 + i * 0.09) % 1;
+              const ctrlX = cx + 10;
+              const ctrlY = 196;
+              const endX = 242;
+              const endY = 222;
+              // Quadratic Bezier point at t
+              const bx = (1 - dotT) * (1 - dotT) * cx + 2 * (1 - dotT) * dotT * ctrlX + dotT * dotT * endX;
+              const by = (1 - dotT) * (1 - dotT) * (membraneY + 2) + 2 * (1 - dotT) * dotT * ctrlY + dotT * dotT * endY;
+
+              return (
+                <g key={i}>
+                  <rect
+                    x={cx - 3.2 + bend * 0.35}
+                    y={membraneY - 12}
+                    width="6.4"
+                    height="10.5"
+                    rx="2.5"
+                    fill={fillCol}
+                    stroke={basalDamaged ? '#f87171' : active ? '#f8fafc' : '#64748b'}
+                    strokeWidth={active ? 1.1 : 0.65}
                   />
-                )}
-              </g>
-            );
-          })}
+                  <path
+                    d={`M ${cx} ${membraneY + 2} Q ${ctrlX} ${ctrlY} ${endX} ${endY}`}
+                    fill="none"
+                    stroke={active ? (isAmberDom ? '#fbbf24' : '#fde047') : 'rgba(100,116,139,0.22)'}
+                    strokeWidth={active ? 1.55 : 0.7}
+                  />
+                  {active && (
+                    <circle
+                      cx={bx}
+                      cy={by}
+                      r="2.4"
+                      fill={isAmberDom ? '#fbbf24' : '#fef08a'}
+                    />
+                  )}
+                </g>
+              );
+            })}
 
-          <text x="220" y="213" textAnchor="middle" fill="#cbd5e1" fontSize="9.5" fontWeight="600">
-            {lang === 'zh'
-              ? '僅特定位置的感覺毛細胞受刺激 → 經聽神經送往大腦分辨高低頻音調'
-              : 'Only specific hair cells stimulated → distinct signals sent to brain'}
-          </text>
-        </svg>
+            <text x="242" y="239" textAnchor="middle" fill="#e2e8f0" fontSize="9.2" fontWeight="600">
+              {lang === 'zh'
+                ? '特定位置毛細胞受刺激 → 聽神經纖維匯聚傳入腦幹及大腦分辨音調'
+                : 'Specific stimulated hair cells → cochlear nerve encodes frequency by place'}
+            </text>
+          </svg>
+        ) : (
+          /* 3-Chamber Cochlear Cross-Section View (Bone Capsule + Upper/Middle/Lower Canals + Organ of Corti + Nerve) */
+          <svg
+            viewBox="0 0 460 248"
+            role="img"
+            aria-label={
+              lang === 'zh'
+                ? '耳蝸三腔橫切面圖：展示骨迷路壁、前庭階上管、前庭膜、蝸管中管、蓋膜、基底膜、柯蒂氏器、鼓階下管及耳蝸神經'
+                : '3-chamber cochlear duct cross-section diagram showing bony capsule, scala vestibuli, scala media, organ of corti, basilar membrane, scala tympani and cochlear nerve'
+            }
+            style={{ width: '100%', height: 'auto', display: 'block' }}
+          >
+            <title>{lang === 'zh' ? '耳蝸三腔橫切面詳圖' : 'Cochlear 3-Chamber Cross-Section'}</title>
+            <defs>
+              <radialGradient id="crossBoneGrad" cx="48%" cy="50%" r="54%">
+                <stop offset="68%" stopColor="#574738" stopOpacity="0.52" />
+                <stop offset="100%" stopColor="#a89179" stopOpacity="0.82" />
+              </radialGradient>
+              <linearGradient id="crossUpperGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="#0369a1" stopOpacity="0.18" />
+              </linearGradient>
+              <linearGradient id="crossMidGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#d97706" stopOpacity="0.14" />
+              </linearGradient>
+              <linearGradient id="crossLowGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#14b8a6" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#0f766e" stopOpacity="0.34" />
+              </linearGradient>
+            </defs>
+
+            {/* Outer Bony Otic Capsule Wall + Modiolus Extension to Right */}
+            <path
+              d="M 192 22 C 110 22, 68 72, 68 124 C 68 176, 112 226, 192 226 C 248 226, 286 196, 304 162 L 380 156 L 380 92 L 304 86 C 286 52, 248 22, 192 22 Z"
+              fill="url(#crossBoneGrad)"
+              stroke="#d6c2a5"
+              strokeOpacity="0.55"
+              strokeWidth="1.6"
+            />
+            {/* Porous Trabecular Bone Stippling */}
+            {[
+              [104, 72], [122, 46], [156, 34], [228, 36], [262, 54],
+              [90, 124], [102, 174], [134, 206], [188, 214], [244, 202], [278, 178],
+            ].map(([bx, by], idx) => (
+              <circle key={idx} cx={bx} cy={by} r={idx % 2 === 0 ? 3.2 : 2.1} fill="#e7d6be" fillOpacity="0.24" />
+            ))}
+
+            {/* 1. Upper Canal: Scala Vestibuli */}
+            <path
+              d="M 192 40 C 138 40, 102 68, 96 106 L 268 106 C 266 68, 234 40, 192 40 Z"
+              fill="url(#crossUpperGrad)"
+              stroke="#38bdf8"
+              strokeOpacity="0.48"
+              strokeWidth="1.2"
+            />
+            <text x="186" y="72" textAnchor="middle" fill="#bae6fd" fontSize="9.2" fontWeight="700">
+              {lang === 'zh' ? '前庭階（上管 · 外淋巴）' : 'Upper Canal (Scala Vestibuli)'}
+            </text>
+
+            {/* 2. Middle Canal: Cochlear Duct / Scala Media */}
+            <path
+              d="M 96 108 L 268 106 L 268 134 L 94 134 C 93 125, 94 116, 96 108 Z"
+              fill="url(#crossMidGrad)"
+            />
+            {/* Reissner's Membrane */}
+            <line x1="96" y1="108" x2="268" y2="106" stroke="#c4b5fd" strokeWidth="1.8" />
+
+            {/* 3. Lower Canal: Scala Tympani */}
+            <path
+              d="M 94 140 L 268 140 C 266 180, 234 206, 192 206 C 138 206, 100 178, 94 140 Z"
+              fill="url(#crossLowGrad)"
+              stroke="#2dd4bf"
+              strokeOpacity="0.48"
+              strokeWidth="1.2"
+            />
+            <text x="186" y="182" textAnchor="middle" fill="#99f6e4" fontSize="9.2" fontWeight="700">
+              {lang === 'zh' ? '鼓階（下管 · 外淋巴）' : 'Lower Canal (Scala Tympani)'}
+            </text>
+
+            {/* Basilar Membrane spanning spiral lamina + flexing with wave */}
+            <path
+              d={`M 102 ${136 + magOsc * 2.2} Q 186 ${136 + magOsc * 4.0} 268 136`}
+              fill="none"
+              stroke="#2dd4bf"
+              strokeWidth="4.2"
+              strokeLinecap="round"
+            />
+            {/* Mini Organ of Corti Hair Cells + Tectorial Membrane inside Scala Media */}
+            {[154, 166, 178, 212].map((hx, idx) => (
+              <g key={hx}>
+                <rect
+                  x={hx - 2.4}
+                  y={122 + magOsc * 2.5}
+                  width="4.8"
+                  height="11"
+                  rx="2"
+                  fill={idx === 3 ? '#fb923c' : '#38bdf8'}
+                  stroke="#f8fafc"
+                  strokeWidth="0.6"
+                />
+                <line
+                  x1={hx}
+                  y1={122 + magOsc * 2.5}
+                  x2={hx + magOsc * 2.2}
+                  y2={116 + magOsc * 1.5}
+                  stroke="#fde047"
+                  strokeWidth="1.1"
+                />
+              </g>
+            ))}
+            <path
+              d={`M 142 ${114 + magOsc * 1.4} Q 190 ${110 + magOsc * 1.2} 264 118`}
+              fill="rgba(251, 146, 160, 0.36)"
+              stroke="#fda4af"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+
+            {/* Cochlear Nerve Trunk exiting rightward through Modiolus */}
+            <path
+              d="M 154 137 Q 225 142 292 124 L 414 124 M 178 137 Q 235 140 292 127 L 414 127 M 212 136 Q 248 138 292 121 L 414 121"
+              fill="none"
+              stroke="#fbbf24"
+              strokeWidth="2.1"
+              opacity="0.92"
+            />
+            {motionEnabled && !magDamaged && [0, 0.33, 0.66].map((offset, idx) => {
+              const t = (animT * 0.6 + offset) % 1;
+              return <circle key={idx} cx={230 + t * 180} cy={124} r="2.7" fill="#fef08a" />;
+            })}
+
+            {/* Crisp Non-Overlapping Medical Callouts */}
+            <line x1="126" y1="36" x2="72" y2="20" stroke="#cbd5e1" strokeWidth="1" />
+            <text x="68" y="19" textAnchor="end" fill="#e2e8f0" fontSize="8.3" fontWeight="600">
+              {lang === 'zh' ? '骨迷路壁' : 'Bony Capsule'}
+            </text>
+
+            <line x1="112" y1="108" x2="54" y2="96" stroke="#c4b5fd" strokeWidth="1" />
+            <text x="50" y="99" textAnchor="end" fill="#ddd6fe" fontSize="8.3" fontWeight="600">
+              {lang === 'zh' ? '前庭膜' : "Reissner's"}
+            </text>
+
+            <line x1="100" y1="122" x2="54" y2="128" stroke="#fde68a" strokeWidth="1" />
+            <text x="50" y="131" textAnchor="end" fill="#fde68a" fontSize="8.3" fontWeight="600">
+              {lang === 'zh' ? '蝸管(內淋巴)' : 'Middle Canal'}
+            </text>
+
+            <line x1="118" y1="138" x2="54" y2="165" stroke="#5eead4" strokeWidth="1" />
+            <text x="50" y="168" textAnchor="end" fill="#5eead4" fontSize="8.3" fontWeight="600">
+              {lang === 'zh' ? '基底膜' : 'Basilar Mem.'}
+            </text>
+
+            <line x1="184" y1="114" x2="314" y2="34" stroke="#fda4af" strokeWidth="1" />
+            <text x="318" y="36" fill="#fecdd3" fontSize="8.3" fontWeight="600">
+              {lang === 'zh' ? '蓋膜 (Tectorial)' : 'Tectorial Membrane'}
+            </text>
+
+            <line x1="192" y1="128" x2="314" y2="62" stroke="#7dd3fc" strokeWidth="1" />
+            <text x="318" y="65" fill="#bae6fd" fontSize="8.3" fontWeight="600">
+              {lang === 'zh' ? '柯蒂氏器 (毛細胞)' : 'Organ of Corti'}
+            </text>
+
+            <text x="352" y="112" textAnchor="middle" fill="#fde68a" fontSize="8.5" fontWeight="700">
+              {lang === 'zh' ? '耳蝸聽神經' : 'Cochlear Nerve'}
+            </text>
+          </svg>
+        )}
       </div>
 
-      {/* Organ of Corti Microscopic Hair-Cell Stereocilia Bending Magnifier */}
+      {/* Organ of Corti Microscopic Cross-Section Magnifier (3 OHC + 1 IHC + Tunnel of Corti + Tectorial Membrane) */}
       <div
         style={{
           borderRadius: '8px',
           background: '#070d18',
-          border: `1px solid ${magDamaged ? 'rgba(248, 113, 113, 0.45)' : 'rgba(56, 189, 248, 0.25)'}`,
+          border: `1px solid ${magDamaged ? 'rgba(248, 113, 113, 0.45)' : 'rgba(56, 189, 248, 0.28)'}`,
           padding: '7px 9px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '3px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '6px', flexWrap: 'wrap' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '10.8px', fontWeight: 700, color: magDamaged ? '#fca5a5' : '#7dd3fc' }}>
             <Microscope size={13} />
-            {lang === 'zh' ? '顯微放大：柯蒂氏器感覺毛細胞纖毛彎曲' : 'Micro-View: Organ of Corti Stereocilia Bending'}
+            {lang === 'zh' ? '顯微放大：柯蒂氏器橫切面與毛細胞纖毛彎曲' : 'Micro-View: Organ of Corti Stereocilia Shearing'}
           </span>
           <span className="mono" style={{ fontSize: '10px', color: magDamaged ? '#f87171' : magSparkOn ? '#fde047' : '#94a3b8' }}>
             {magDamaged
@@ -350,76 +676,212 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
                 : 'Damaged · No Signal'
               : magSparkOn
               ? lang === 'zh'
-                ? '纖毛頂觸蓋膜 → 放電脈衝'
-                : 'Bent → Nerve Impulse!'
+                ? '纖毛剪力彎曲 → 放電脈衝'
+                : 'Shearing → Action Potential!'
               : lang === 'zh'
               ? '靜止平衡位置'
               : 'Resting'}
           </span>
         </div>
 
-        <svg viewBox="0 0 380 78" style={{ width: '100%', height: 'auto', display: 'block' }}>
-          {/* Tectorial Membrane above */}
+        <svg viewBox="0 0 460 176" style={{ width: '100%', height: 'auto', display: 'block' }}>
+          <defs>
+            <linearGradient id="tectorialGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#fb7185" stopOpacity="0.46" />
+              <stop offset="55%" stopColor="#f472b6" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#a78bfa" stopOpacity="0.34" />
+            </linearGradient>
+            <linearGradient id="ohcGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor={magDamaged ? '#991b1b' : magSparkOn ? '#38bdf8' : '#334155'} />
+              <stop offset="100%" stopColor={magDamaged ? '#450a0a' : magSparkOn ? '#0369a1' : '#1e293b'} />
+            </linearGradient>
+            <linearGradient id="ihcGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor={magDamaged ? '#b91c1c' : magSparkOn ? '#fb923c' : '#475569'} />
+              <stop offset="100%" stopColor={magDamaged ? '#7f1d1d' : magSparkOn ? '#c2410c' : '#1e293b'} />
+            </linearGradient>
+            <linearGradient id="bmFibrousGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#5eead4" stopOpacity="0.45" />
+              <stop offset="100%" stopColor="#0f766e" stopOpacity="0.32" />
+            </linearGradient>
+          </defs>
+
+          {/* Basilar Membrane below (fibrous layered band flexing with wave) */}
           <path
-            d={`M 24 ${14 + magOsc * 2} Q 190 ${22 + magOsc * 2} 356 ${18 + magOsc * 2} L 356 8 L 24 8 Z`}
-            fill="rgba(167, 139, 250, 0.22)"
-            stroke="#a78bfa"
+            d={`M 26 ${128 + magOsc * 3.2} Q 195 ${126 + magOsc * 4.2} 434 ${128 + magOsc * 1.4} L 434 ${144 + magOsc * 1.4} Q 195 ${142 + magOsc * 4.2} 26 ${144 + magOsc * 3.2} Z`}
+            fill="url(#bmFibrousGrad)"
+            stroke="#2dd4bf"
             strokeWidth="1.2"
           />
-          <text x="28" y="17" fill="#ddd6fe" fontSize="8.5" fontWeight="600">
-            {lang === 'zh' ? '蓋膜（Tectorial Membrane）' : 'Tectorial Membrane'}
+          <path
+            d={`M 32 ${136 + magOsc * 3.2} Q 195 ${134 + magOsc * 4.2} 428 ${136 + magOsc * 1.4}`}
+            fill="none"
+            stroke="#99f6e4"
+            strokeOpacity="0.45"
+            strokeDasharray="6 4"
+            strokeWidth="0.9"
+          />
+
+          {/* Deiters' Supporting Cells + Triangular Tunnel of Corti */}
+          <path
+            d={`M 74 ${128 + magOsc * 3.2} C 88 ${110 + magOsc * 3.2}, 94 ${78 + magOsc * 3.2}, 102 ${68 + magOsc * 3.2} L 204 ${68 + magOsc * 3.2} C 216 ${86 + magOsc * 3.0}, 224 ${114 + magOsc * 3.0}, 240 ${114 + magOsc * 2.6} C 250 ${114 + magOsc * 2.6}, 258 ${86 + magOsc * 2.6}, 266 ${66 + magOsc * 2.3} L 298 ${66 + magOsc * 2.3} C 308 ${92 + magOsc * 2.0}, 324 ${114 + magOsc * 1.8}, 344 ${128 + magOsc * 1.6} Z`}
+            fill="rgba(56, 189, 248, 0.13)"
+            stroke="rgba(125, 211, 252, 0.42)"
+            strokeWidth="1.1"
+          />
+          {/* Inner triangular Tunnel of Corti */}
+          <polygon
+            points={`218,${124 + magOsc * 3.0} 238,${74 + magOsc * 2.8} 258,${124 + magOsc * 2.6}`}
+            fill="#070d18"
+            stroke="rgba(125, 211, 252, 0.55)"
+            strokeWidth="1.2"
+          />
+          <text x="238" y={102 + magOsc * 2.5} textAnchor="middle" fill="#cbd5e1" fontSize="7.4" fontWeight="600">
+            {lang === 'zh' ? '隧道' : 'Tunnel'}
           </text>
 
-          {/* 3 Zoomed Sensory Hair Cells + Articulated Stereocilia */}
-          {[115, 190, 265].map((hx, idx) => {
-            const bendTip = magDamaged ? 14 : magOsc * 11;
-            const sparkY = 58 + ((animT * 18 + idx * 7) % 16);
+          {/* 3 Sculpted Outer Hair Cells (OHC x3) */}
+          {outerHairCellsX.map((hx, idx) => {
+            const cy = 58 + magOsc * 3.0;
+            const bendTip = magDamaged ? 11 : magOsc * 9.0;
+            const dotT = (animT * 0.65 + idx * 0.28) % 1;
+            const axX0 = hx;
+            const axY0 = cy + 36;
+            const axX1 = 236;
+            const axY1 = 123 + magOsc * 2.8;
+            const axX2 = 428;
+            const axY2 = 132;
+            const px = (1 - dotT) * (1 - dotT) * axX0 + 2 * (1 - dotT) * dotT * axX1 + dotT * dotT * axX2;
+            const py = (1 - dotT) * (1 - dotT) * axY0 + 2 * (1 - dotT) * dotT * axY1 + dotT * dotT * axY2;
+
             return (
               <g key={hx}>
-                {/* Nerve fiber exiting bottom */}
-                <line x1={hx} y1="54" x2={hx} y2="75" stroke={magDamaged ? '#64748b' : '#fbbf24'} strokeWidth="1.6" />
-                {magSparkOn && <circle cx={hx} cy={sparkY} r="2.8" fill="#fde047" />}
-
-                {/* Hair cell body */}
-                <rect
-                  x={hx - 12}
-                  y={32 + magOsc * 3}
-                  width="24"
-                  height="24"
-                  rx="6"
-                  fill={magDamaged ? '#7f1d1d' : magSparkOn ? '#0284c7' : '#1e293b'}
-                  stroke={magDamaged ? '#f87171' : '#5eead4'}
+                {/* Afferent nerve fiber routed neatly along basilar roof */}
+                <path
+                  d={`M ${axX0} ${axY0} Q ${axX1} ${axY1} ${axX2} ${axY2}`}
+                  fill="none"
+                  stroke={magDamaged ? '#475569' : '#f59e0b'}
                   strokeWidth="1.4"
+                  opacity={magDamaged ? 0.45 : 0.9}
                 />
+                {magSparkOn && <circle cx={px} cy={py} r="2.3" fill="#fef08a" />}
 
-                {/* 4 articulated stereocilia cilia touching tectorial membrane */}
-                {[-7, -2, 3, 8].map((ox, ci) => (
-                  <line
-                    key={ci}
-                    x1={hx + ox}
-                    y1={32 + magOsc * 3}
-                    x2={hx + ox + bendTip}
-                    y2={magDamaged ? 28 : 19 + magOsc * 2}
-                    stroke={magDamaged ? '#f87171' : magSparkOn ? '#fde047' : '#7dd3fc'}
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                ))}
+                {/* Flask-shaped OHC body */}
+                <rect
+                  x={hx - 9}
+                  y={cy}
+                  width="18"
+                  height="36"
+                  rx="8.5"
+                  fill="url(#ohcGrad)"
+                  stroke={magDamaged ? '#f87171' : '#5eead4'}
+                  strokeWidth="1.25"
+                />
+                <ellipse cx={hx} cy={cy + 25} rx="4.2" ry="5" fill="rgba(15, 23, 42, 0.55)" stroke="rgba(186, 230, 253, 0.45)" strokeWidth="0.7" />
+
+                {/* 4 Graduated Stereocilia touching Tectorial Membrane */}
+                {[-5, -1.7, 1.7, 5].map((ox, ci) => {
+                  const baseTop = cy;
+                  const tipY = magDamaged ? baseTop - 5 + ci : 37 + magOsc * 1.4 - ci * 1.1;
+                  const tipX = hx + ox + (magDamaged ? (ci % 2 === 0 ? 7 : -5) : bendTip * (0.75 + ci * 0.1));
+                  return (
+                    <path
+                      key={ci}
+                      d={`M ${hx + ox} ${baseTop} Q ${hx + ox + bendTip * 0.25} ${(baseTop + tipY) * 0.5} ${tipX} ${tipY}`}
+                      fill="none"
+                      stroke={magDamaged ? '#f87171' : magSparkOn ? '#fde047' : '#7dd3fc'}
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                    />
+                  );
+                })}
               </g>
             );
           })}
 
-          {/* Basilar Membrane below */}
-          <rect x="24" y={57 + magOsc * 3} width="332" height="7" rx="3" fill="rgba(45, 212, 191, 0.35)" stroke="#2dd4bf" strokeWidth="1.2" />
-          <text x="352" y="72" textAnchor="end" fill="#5eead4" fontSize="8.5" fontWeight="600">
-            {lang === 'zh' ? '基底膜（隨行波上下振動）' : 'Basilar Membrane'}
+          {/* 1 Pear-Shaped Inner Hair Cell (IHC x1) */}
+          {(() => {
+            const cy = 56 + magOsc * 2.4;
+            const bendTip = magDamaged ? 8 : magOsc * 8.6;
+            const dotT = (animT * 0.72) % 1;
+            const px = (1 - dotT) * (1 - dotT) * innerHairCellX + 2 * (1 - dotT) * dotT * 326 + dotT * dotT * 428;
+            const py = (1 - dotT) * (1 - dotT) * (cy + 38) + 2 * (1 - dotT) * dotT * 124 + dotT * dotT * 130;
+            return (
+              <g>
+                <path
+                  d={`M ${innerHairCellX} ${cy + 38} Q 326 124 428 130`}
+                  fill="none"
+                  stroke={magDamaged ? '#64748b' : '#fbbf24'}
+                  strokeWidth="2.0"
+                />
+                {magSparkOn && <circle cx={px} cy={py} r="2.7" fill="#fef08a" />}
+
+                {/* Pear-shaped Inner Hair Cell */}
+                <path
+                  d={`M ${innerHairCellX - 8} ${cy} C ${innerHairCellX - 11} ${cy + 13}, ${innerHairCellX - 13} ${cy + 34}, ${innerHairCellX} ${cy + 39} C ${innerHairCellX + 13} ${cy + 34}, ${innerHairCellX + 11} ${cy + 13}, ${innerHairCellX + 8} ${cy} Z`}
+                  fill="url(#ihcGrad)"
+                  stroke={magDamaged ? '#f87171' : '#fdba74'}
+                  strokeWidth="1.35"
+                />
+                <ellipse cx={innerHairCellX} cy={cy + 25} rx="4.8" ry="5.5" fill="rgba(15, 23, 42, 0.55)" stroke="rgba(254, 215, 170, 0.5)" strokeWidth="0.8" />
+
+                {[-4.5, -1.5, 1.5, 4.5].map((ox, ci) => {
+                  const tipY = 37 + magOsc * 1.4 - ci * 1.1;
+                  return (
+                    <path
+                      key={ci}
+                      d={`M ${innerHairCellX + ox} ${cy} Q ${innerHairCellX + ox + bendTip * 0.25} ${(cy + tipY) * 0.5} ${innerHairCellX + ox + bendTip} ${tipY}`}
+                      fill="none"
+                      stroke={magDamaged ? '#fca5a5' : magSparkOn ? '#fde047' : '#fed7aa'}
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  );
+                })}
+              </g>
+            );
+          })()}
+
+          {/* Sculpted Curved Gelatinous Tectorial Membrane above */}
+          <path
+            d={`M 76 ${35 + magOsc * 1.5} C 70 ${19 + magOsc * 1.4}, 135 ${9 + magOsc * 1.3}, 250 ${13 + magOsc * 1.1} C 332 ${16 + magOsc * 0.8}, 392 ${21 + magOsc * 0.4}, 436 ${11} L 436 ${35} C 392 ${38 + magOsc * 0.6}, 338 ${43 + magOsc * 1.0}, 288 ${40 + magOsc * 1.3} C 228 ${36 + magOsc * 1.4}, 148 ${40 + magOsc * 1.5}, 76 ${35 + magOsc * 1.5} Z`}
+            fill="url(#tectorialGrad)"
+            stroke="#fda4af"
+            strokeWidth="1.3"
+          />
+
+          {/* Clear Non-Overlapping Callout Labels & Leaders */}
+          <text x="200" y="27.5" textAnchor="middle" fill="#ffe4e6" fontSize="9" fontWeight="700">
+            {lang === 'zh' ? '蓋膜（Tectorial Membrane）' : 'Tectorial Membrane'}
+          </text>
+
+          <text x="64" y="48" textAnchor="end" fill="#fde047" fontSize="8" fontWeight="600">
+            {lang === 'zh' ? '靜纖毛' : 'Stereocilia'}
+          </text>
+          <line x1="68" y1="45" x2="108" y2="48" stroke="#fde047" strokeWidth="0.9" strokeOpacity="0.65" />
+
+          <text x="72" y="84" textAnchor="end" fill="#bae6fd" fontSize="8.3" fontWeight="600">
+            {lang === 'zh' ? '外毛細胞 ×3' : 'OHCs ×3'}
+          </text>
+          <line x1="75" y1="81" x2="105" y2="79" stroke="#7dd3fc" strokeWidth="0.9" strokeOpacity="0.65" />
+
+          <text x="348" y="80" textAnchor="start" fill="#fed7aa" fontSize="8.3" fontWeight="600">
+            {lang === 'zh' ? '內毛細胞 ×1' : 'Inner Hair Cell'}
+          </text>
+          <line x1="291" y1="78" x2="344" y2="78" stroke="#fdba74" strokeWidth="0.9" strokeOpacity="0.65" />
+
+          <text x="115" y="164" textAnchor="middle" fill="#5eead4" fontSize="8.5" fontWeight="600">
+            {lang === 'zh' ? '基底膜（隨行波振動）' : 'Basilar Membrane'}
+          </text>
+          <line x1="395" y1="133" x2="395" y2="152" stroke="#fde68a" strokeWidth="0.9" strokeOpacity="0.7" />
+          <text x="434" y="164" textAnchor="end" fill="#fde68a" fontSize="8.5" fontWeight="700">
+            {lang === 'zh' ? '耳蝸聽神經纖維 →' : 'Cochlear Nerve →'}
           </text>
         </svg>
       </div>
 
       {/* Primary Frequency f1 Slider + Everyday Sounds Mapped onto Basilar Membrane */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px', color: '#e2e8f0' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '7px', fontSize: '11.5px', color: '#e2e8f0' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
             <span>{lang === 'zh' ? '主頻率 f₁（青藍）' : 'Primary Frequency f₁ (Cyan)'}</span>
             <span className="mono" style={{ color: '#5eead4', fontWeight: 700 }}>
