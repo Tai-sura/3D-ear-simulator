@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   GripHorizontal,
+  Languages,
   Pause,
   Play,
   RotateCcw,
@@ -32,7 +33,7 @@ interface GuidedTourOverlayProps {
   onClose: () => void;
 }
 
-function renderHighlightedText(text: string, keywords: string[]) {
+function renderHighlightedText(text: string, keywords: string[], variant: 'primary' | 'secondary' = 'primary') {
   if (keywords.length === 0) return text;
   const escaped = keywords
     .slice()
@@ -40,6 +41,8 @@ function renderHighlightedText(text: string, keywords: string[]) {
     .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const re = new RegExp(`(${escaped.join('|')})`, 'gi');
   const parts = text.split(re);
+  const hlColor = variant === 'primary' ? '#fde68a' : '#bae6fd';
+  const hlBg = variant === 'primary' ? 'rgba(251, 191, 36, 0.14)' : 'rgba(56, 189, 248, 0.14)';
   return parts.map((chunk, i) => {
     const isHit = keywords.some((k) => k.toLowerCase() === chunk.toLowerCase());
     if (!isHit) return <React.Fragment key={i}>{chunk}</React.Fragment>;
@@ -47,9 +50,9 @@ function renderHighlightedText(text: string, keywords: string[]) {
       <span
         key={i}
         style={{
-          color: '#fde68a',
-          fontWeight: 700,
-          background: 'rgba(251, 191, 36, 0.14)',
+          color: hlColor,
+          fontWeight: variant === 'primary' ? 700 : 600,
+          background: hlBg,
           padding: '0 3px',
           borderRadius: '3px',
         }}
@@ -80,6 +83,7 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
   const totalPct = ((stageIndex + Math.max(0, Math.min(1, stageProgress))) / GUIDED_TOUR_STAGES.length) * 100;
 
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const [bilingualSub, setBilingualSub] = useState(true);
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{
@@ -136,7 +140,7 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
     clampToViewport();
     window.addEventListener('resize', clampToViewport);
     return () => window.removeEventListener('resize', clampToViewport);
-  }, [compact, getClampBounds]);
+  }, [compact, bilingualSub, stageIndex, getClampBounds]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -364,6 +368,27 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
             <span>{lang === 'zh' ? '粵語旁白' : 'Voice'}</span>
           </button>
 
+          <button
+            data-tour-bilingual-toggle="true"
+            onClick={() => setBilingualSub((v) => !v)}
+            title={lang === 'zh' ? '切換顯示中／英雙語對照字幕' : 'Toggle Bilingual ZH/EN Subtitles'}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '3px',
+              padding: '4px 7px',
+              borderRadius: '5px',
+              fontSize: '10.5px',
+              cursor: 'pointer',
+              color: bilingualSub ? '#7dd3fc' : '#94a3b8',
+              background: bilingualSub ? 'rgba(14, 116, 144, 0.28)' : 'rgba(15, 23, 42, 0.7)',
+              border: `1px solid ${bilingualSub ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.2)'}`,
+            }}
+          >
+            <Languages size={12} />
+            <span>{lang === 'zh' ? '雙語字幕' : 'ZH/EN'}</span>
+          </button>
+
           {isMoved && (
             <button
               data-tour-reset-pos="true"
@@ -403,17 +428,36 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
         </div>
       </div>
 
-      {/* Subtitles with DSE Keywords Highlighted */}
+      {/* Subtitles with DSE Keywords Highlighted (Primary + Corresponding ZH/EN Bilingual Track) */}
       <p
         style={{
           fontSize: compact ? '11.5px' : '12.5px',
-          lineHeight: 1.55,
+          lineHeight: 1.5,
           color: '#e2e8f0',
-          marginBottom: '7px',
+          marginBottom: bilingualSub ? '4px' : '7px',
         }}
       >
-        {renderHighlightedText(stage.subtitle[lang], stage.keywords[lang])}
+        {renderHighlightedText(stage.subtitle[lang], stage.keywords[lang], 'primary')}
       </p>
+      {bilingualSub && (
+        <p
+          data-tour-secondary-subtitle="true"
+          style={{
+            fontSize: compact ? '10.5px' : '11.5px',
+            lineHeight: 1.45,
+            color: '#94a3b8',
+            paddingTop: '4px',
+            marginBottom: '7px',
+            borderTop: '1px solid rgba(148, 163, 184, 0.14)',
+          }}
+        >
+          {renderHighlightedText(
+            stage.subtitle[lang === 'zh' ? 'en' : 'zh'],
+            stage.keywords[lang === 'zh' ? 'en' : 'zh'],
+            'secondary'
+          )}
+        </p>
+      )}
 
       {/* Stage 4 Interactive Eardrum Pressure State Switcher */}
       {stage.id === 'eustachian' && onChangeEustachianMode && (

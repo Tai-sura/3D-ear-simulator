@@ -53,7 +53,7 @@ const SPEEDS = [0.1, 0.25, 0.5, 1.0];
 const APP_TABS: { id: AppTabId; zh: string; en: string }[] = [
   { id: 'anatomy', zh: '3D 解剖', en: '3D Anatomy' },
   { id: 'transduction', zh: '① 訊號轉換', en: '1. Transduction' },
-  { id: 'pressure', zh: '② 壓強與分貝', en: '2. 26× & dB' },
+  { id: 'pressure', zh: '② 壓強與分貝', en: '2. Pressure & dB' },
   { id: 'cochlea', zh: '③ 頻率分辨', en: '3. Pitch Map' },
   { id: 'pathology', zh: '病理與自測', en: 'Pathology & Quiz' },
 ];
@@ -586,22 +586,6 @@ export function App() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          {stats.loaded && !isCompactScreen && activeTab === 'anatomy' && (
-            <span
-              className="mono"
-              style={{
-                fontSize: '10.5px',
-                color: '#94a3b8',
-                padding: '3px 8px',
-                borderRadius: '5px',
-                background: 'rgba(15, 23, 42, 0.65)',
-                border: '1px solid rgba(148, 163, 184, 0.16)',
-              }}
-            >
-              {stats.meshes} PARTS · {stats.triangles.toLocaleString()} TRIS · {stats.qualityTier.toUpperCase()}
-            </span>
-          )}
-
           {/* Guided 3D Cinema Tour Button */}
           {!startup.tabLocked && (
             <button
