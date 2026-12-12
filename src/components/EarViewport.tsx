@@ -515,7 +515,7 @@ export const EarViewport: React.FC<EarViewportProps> = ({
         })}
 
       {/* 3D Cochlea Base/Apex Anchors in Pitch Map Tab */}
-      {activeTab === 'cochlea' && cochleaAnchors.some((a) => a.visible) && dims.w >= 480 && (
+      {activeTab === 'cochlea' && microView === 'ear' && cochleaAnchors.some((a) => a.visible) && dims.w >= 480 && (
         <>
           <svg
             style={{

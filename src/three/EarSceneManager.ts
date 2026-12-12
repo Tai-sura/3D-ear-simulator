@@ -1954,7 +1954,7 @@ export class EarSceneManager {
         pos: this.camera.position.clone(),
         target: this.controls.target.clone(),
       };
-      this.flyTo(new THREE.Vector3(-2.12, 0.34, 0.68), new THREE.Vector3(-0.24, 0.04, -0.02));
+      this.flyTo(new THREE.Vector3(-2.28, 0.82, -2.64), new THREE.Vector3(-0.36, -0.10, 0.02));
     } else if (this.savedEarCamera) {
       this.flyTo(this.savedEarCamera.pos.clone(), this.savedEarCamera.target.clone());
       this.savedEarCamera = null;
@@ -1962,6 +1962,7 @@ export class EarSceneManager {
     this.syncOverlayVisibility();
     if (mode === 'corti') {
       this.onLabelsCallback?.([]);
+      this.onCochleaAnchorsCallback?.([]);
     } else {
       this.onCortiLabelsCallback?.([]);
     }
@@ -1978,7 +1979,7 @@ export class EarSceneManager {
     } else if (preset === 'bottomNerve') {
       this.flyTo(new THREE.Vector3(-1.38, -1.25, -1.30), new THREE.Vector3(-0.36, -0.26, -0.22));
     } else {
-      this.flyTo(new THREE.Vector3(-2.12, 0.34, 0.68), new THREE.Vector3(-0.24, 0.04, -0.02));
+      this.flyTo(new THREE.Vector3(-2.28, 0.82, -2.64), new THREE.Vector3(-0.36, -0.10, 0.02));
     }
   }
 
@@ -2734,7 +2735,7 @@ export class EarSceneManager {
     if (this.microView === 'corti' && this.labelsVisible && this.onCortiLabelsCallback) {
       this.emitCortiLabels();
     }
-    if (this.activeTab === 'cochlea' && this.onCochleaAnchorsCallback) {
+    if (this.activeTab === 'cochlea' && this.microView === 'ear' && this.onCochleaAnchorsCallback) {
       this.emitCochleaAnchors();
     }
   }
