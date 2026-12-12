@@ -125,8 +125,17 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
     onChangeSoundDb(clickedDb);
   };
 
-  const drumArmLen = Math.max(40, Math.min(86, 48 * leverRatio));
-  const ovalArmLen = 48;
+  const pivotX = 220;
+  const pivotY = 54;
+  const ovalArmLen = 38;
+  const drumArmLen = Math.max(36, Math.min(76, ovalArmLen * leverRatio));
+  const incusTipX = pivotX + ovalArmLen;
+  const ovalFaceX = incusTipX + 36;
+  const ovalRy = Math.max(7, Math.min(24, 36 / Math.sqrt(Math.max(areaRatio, 1))));
+  const footplateHalfH = Math.max(5.5, Math.min(13, ovalRy * 0.82));
+  const leverDeg = -oscPhase * 3.2;
+  const drumDx = oscPhase * 4.6;
+  const stapesDx = oscPhase * 3.55;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -261,7 +270,7 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
             }}
           >
             <svg
-              viewBox="0 0 420 198"
+              viewBox="0 0 420 202"
               role="img"
               aria-label={
                 lang === 'zh'
@@ -303,101 +312,143 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
               {[158, 178, 198, 222, 244, 266, 282].map((bx, idx) => (
                 <circle key={idx} cx={bx} cy={idx % 2 === 0 ? 27 : 29} r="2" fill="#cbd5e1" fillOpacity="0.24" />
               ))}
-              <text x="220" y="13.5" textAnchor="middle" fill="#cbd5e1" fontSize="9.5" fontWeight="600">
+              <text x={pivotX} y="13.5" textAnchor="middle" fill="#cbd5e1" fontSize="9.5" fontWeight="600">
                 {lang === 'zh' ? '顳骨頂壁（Temporal Bone）' : 'Temporal Bone'}
               </text>
 
               {/* Cochlear Vestibule Fluid Chamber on Right */}
               <path
-                d={`M ${220 + ovalArmLen + 22} 84 L 408 84 A 18 18 0 0 1 408 152 L ${220 + ovalArmLen + 22} 152 Z`}
+                d={`M ${ovalFaceX + 3} 84 L 408 84 A 18 18 0 0 1 408 152 L ${ovalFaceX + 3} 152 Z`}
                 fill="url(#vestibuleFluidGrad)"
                 stroke="rgba(45, 212, 191, 0.25)"
                 strokeWidth="1"
               />
 
-              <line x1="220" y1="36" x2="220" y2="54" stroke="#94a3b8" strokeWidth="2.2" strokeDasharray="2 1.5" />
-              <circle cx="220" cy="54" r="5" fill="#fbbf24" stroke="#060a12" strokeWidth="1.5" />
-              <text x="231" y="51" fill="#fde68a" fontSize="9.5" fontWeight="600">
+              <line x1={pivotX} y1="36" x2={pivotX} y2={pivotY} stroke="#94a3b8" strokeWidth="2.2" strokeDasharray="2 1.5" />
+              <circle cx={pivotX} cy={pivotY} r="5" fill="#fbbf24" stroke="#060a12" strokeWidth="1.5" />
+              <text x={pivotX + 11} y="51" fill="#fde68a" fontSize="9.5" fontWeight="600">
                 {lang === 'zh' ? '樞軸' : 'pivot'}
               </text>
 
-              <line x1={220 - drumArmLen} y1="70" x2="215" y2="70" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="3 2" />
-              <text x={220 - drumArmLen - 6} y="73" textAnchor="end" fill="#7dd3fc" fontSize="10" fontWeight="600">
+              {/* Lever Moment Arms Aligned to Force Application Joints */}
+              <line x1={pivotX - drumArmLen} y1="70" x2={pivotX - 5} y2="70" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="3 2" />
+              <line x1={pivotX - drumArmLen} y1="70" x2={pivotX - drumArmLen} y2="134" stroke="#38bdf8" strokeWidth="1" strokeDasharray="2 2.5" strokeOpacity="0.35" />
+              <text x={pivotX - drumArmLen - 6} y="73" textAnchor="end" fill="#7dd3fc" fontSize="10" fontWeight="600">
                 d_drum = {leverRatio.toFixed(1)} d_oval
               </text>
 
-              <line x1="225" y1="70" x2={220 + ovalArmLen} y2="70" stroke="#2dd4bf" strokeWidth="1.5" strokeDasharray="3 2" />
-              <text x={220 + ovalArmLen + 6} y="73" textAnchor="start" fill="#5eead4" fontSize="10" fontWeight="600">
+              <line x1={pivotX + 5} y1="70" x2={incusTipX} y2="70" stroke="#2dd4bf" strokeWidth="1.5" strokeDasharray="3 2" />
+              <line x1={incusTipX} y1="70" x2={incusTipX} y2="113" stroke="#2dd4bf" strokeWidth="1" strokeDasharray="2 2.5" strokeOpacity="0.35" />
+              <text x={incusTipX + 6} y="73" textAnchor="start" fill="#5eead4" fontSize="10" fontWeight="600">
                 d_oval
               </text>
 
-              {/* Anatomically Contoured Malleus -> Incus -> Stapes Lever Chain */}
-              <g transform={`rotate(${(oscPhase * 4.5).toFixed(2)} 220 54)`}>
+              {/* Anatomically Contoured Malleus -> Incus Lever Chain */}
+              <g transform={`rotate(${leverDeg.toFixed(2)} ${pivotX} ${pivotY})`}>
                 {/* Malleus Head + Manubrium attached down to Eardrum */}
                 <path
-                  d={`M ${220 - drumArmLen} 142 C ${220 - drumArmLen * 0.65} 122, ${220 - drumArmLen * 0.42} 84, ${220 - drumArmLen * 0.24} 54 C ${220 - drumArmLen * 0.24 - 7} 43, ${220 - drumArmLen * 0.1} 42, 220 48 L 220 62 C ${220 - drumArmLen * 0.18} 66, ${220 - drumArmLen * 0.45} 118, ${220 - drumArmLen} 142 Z`}
+                  d={`M ${pivotX - drumArmLen} 140 C ${pivotX - drumArmLen * 0.65} 120, ${pivotX - drumArmLen * 0.42} 84, ${pivotX - drumArmLen * 0.24} 54 C ${pivotX - drumArmLen * 0.24 - 7} 43, ${pivotX - drumArmLen * 0.1} 42, ${pivotX} 48 L ${pivotX} 62 C ${pivotX - drumArmLen * 0.18} 66, ${pivotX - drumArmLen * 0.45} 116, ${pivotX - drumArmLen} 140 Z`}
                   fill="url(#ossicleBoneGrad)"
                   stroke="#928067"
                   strokeWidth="1"
                 />
                 {/* Incus Body + Long Process */}
                 <path
-                  d={`M 218 48 C 228 44, 238 56, ${220 + ovalArmLen * 0.35} 102 L ${220 + ovalArmLen * 0.52} 118 L ${220 + ovalArmLen * 0.42} 122 C ${220 + ovalArmLen * 0.2} 86, 218 68, 218 60 Z`}
+                  d={`M ${pivotX - 2} 48 C ${pivotX + 8} 44, ${pivotX + 18} 56, ${pivotX + ovalArmLen * 0.72} 102 L ${incusTipX + 2} 117 L ${incusTipX - 4} 120 C ${pivotX + ovalArmLen * 0.45} 86, ${pivotX - 2} 68, ${pivotX - 2} 60 Z`}
                   fill="url(#ossicleBoneGrad)"
                   stroke="#928067"
                   strokeWidth="1"
                 />
-                {/* Stapes Crura Arch connecting to Oval Window Footplate */}
-                <path
-                  d={`M ${220 + ovalArmLen * 0.48} 118 Q ${220 + ovalArmLen * 0.78} 108 ${220 + ovalArmLen + 14} 111 M ${220 + ovalArmLen * 0.48} 118 Q ${220 + ovalArmLen * 0.78} 128 ${220 + ovalArmLen + 14} 125`}
-                  fill="none"
-                  stroke="#ebe0cc"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-                <circle cx={220 - drumArmLen} cy="140" r="3.8" fill="#38bdf8" stroke="#060a12" strokeWidth="1" />
-                <circle cx={220 + ovalArmLen * 0.48} cy="118" r="3.6" fill={heatColor} stroke="#060a12" strokeWidth="1" />
+                <circle cx={pivotX - drumArmLen} cy="140" r="3.8" fill="#38bdf8" stroke="#060a12" strokeWidth="1" />
+                <circle cx={incusTipX} cy="118" r="3.6" fill={heatColor} stroke="#060a12" strokeWidth="1" />
               </g>
 
+              {/* Closed Stirrup Stapes + Solid Flat Footplate Sealed to Oval Window */}
+              <g transform={`translate(${stapesDx.toFixed(2)}, 0)`}>
+                <path
+                  d={`M ${incusTipX + 3} 116.5 Q ${incusTipX + 19} ${118 - footplateHalfH - 2.5} ${ovalFaceX - 1.5} ${118 - footplateHalfH} L ${ovalFaceX - 1.5} ${118 + footplateHalfH} Q ${incusTipX + 19} ${118 + footplateHalfH + 2.5} ${incusTipX + 3} 119.5 Z`}
+                  fill="rgba(243, 234, 216, 0.12)"
+                />
+                <path
+                  d={`M ${incusTipX + 3} 116.5 Q ${incusTipX + 19} ${118 - footplateHalfH - 2.5} ${ovalFaceX - 1.5} ${118 - footplateHalfH} M ${incusTipX + 3} 119.5 Q ${incusTipX + 19} ${118 + footplateHalfH + 2.5} ${ovalFaceX - 1.5} ${118 + footplateHalfH}`}
+                  fill="none"
+                  stroke="#ebe0cc"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                />
+                <ellipse cx={incusTipX + 2} cy="118" rx="3" ry="3.6" fill="url(#ossicleBoneGrad)" stroke="#928067" strokeWidth="0.9" />
+                <rect
+                  x={ovalFaceX - 3.2}
+                  y={118 - footplateHalfH - 0.8}
+                  width="3.8"
+                  height={footplateHalfH * 2 + 1.6}
+                  rx="1.6"
+                  fill="url(#ossicleBoneGrad)"
+                  stroke="#928067"
+                  strokeWidth="0.9"
+                />
+                <ellipse
+                  cx={ovalFaceX + 3.5}
+                  cy="118"
+                  rx="5.5"
+                  ry={ovalRy}
+                  fill={`${heatColor}66`}
+                  stroke={heatColor}
+                  strokeWidth="2.2"
+                />
+                <line x1={ovalFaceX + 12} y1="118" x2={ovalFaceX + 58} y2="118" stroke={heatColor} strokeWidth="2.8" />
+                <polygon
+                  points={`${ovalFaceX + 64},118 ${ovalFaceX + 55},113 ${ovalFaceX + 55},123`}
+                  fill={heatColor}
+                />
+              </g>
+
+              {/* Eardrum Membrane + Applied Force F_drum */}
               <ellipse
-                cx={220 - drumArmLen - 16 + oscPhase * 3.5}
+                cx={pivotX - drumArmLen - 14 + drumDx}
                 cy="140"
-                rx="11"
-                ry={Math.max(16, Math.min(44, 16 + areaRatio * 1.15))}
+                rx="10.5"
+                ry={Math.max(16, Math.min(42, 16 + areaRatio * 1.05))}
                 fill="url(#drumMemGrad)"
                 stroke="#38bdf8"
                 strokeWidth="2"
               />
-              <text x={220 - drumArmLen - 22} y="191" textAnchor="middle" fill="#7dd3fc" fontSize="10" fontWeight="600">
-                A_drum ({areaRatio.toFixed(1)}×) · 1P
-              </text>
-
-              <g transform={`translate(${(oscPhase * 3.5).toFixed(1)}, 0)`}>
-                <line x1={220 - drumArmLen - 64} y1="140" x2={220 - drumArmLen - 16} y2="140" stroke="#38bdf8" strokeWidth="2.5" />
-                <polygon points={`${220 - drumArmLen - 12},140 ${220 - drumArmLen - 20},135 ${220 - drumArmLen - 20},145`} fill="#38bdf8" />
+              <g transform={`translate(${drumDx.toFixed(1)}, 0)`}>
+                <line x1={pivotX - drumArmLen - 58} y1="140" x2={pivotX - drumArmLen - 14} y2="140" stroke="#38bdf8" strokeWidth="2.5" />
+                <polygon
+                  points={`${pivotX - drumArmLen - 10},140 ${pivotX - drumArmLen - 18},135 ${pivotX - drumArmLen - 18},145`}
+                  fill="#38bdf8"
+                />
               </g>
-              <text x={220 - drumArmLen - 70} y="128" fill="#bae6fd" fontSize="9.5">
+              <text x={pivotX - drumArmLen - 38} y="128" textAnchor="middle" fill="#bae6fd" fontSize="9.5">
                 F_drum
               </text>
 
-              <ellipse
-                cx={220 + ovalArmLen + 20 + oscPhase * 2.5}
-                cy="118"
-                rx="6.5"
-                ry={Math.max(7, Math.min(28, 36 / Math.sqrt(Math.max(areaRatio, 1))))}
-                fill={`${heatColor}66`}
-                stroke={heatColor}
-                strokeWidth="2.2"
-              />
-              <text x={220 + ovalArmLen + 24} y="158" textAnchor="middle" fill={heatColor} fontSize="10" fontWeight="700">
-                A_oval · {pressure.pressureGain.toFixed(1)}P
+              {/* Concise Bilingual Anatomical Labels */}
+              <text x={pivotX - drumArmLen * 0.56 - 10} y="96" textAnchor="end" fill="#e2e8f0" fontSize="9" fontWeight="600">
+                {lang === 'zh' ? '錘骨' : 'Malleus'}
+              </text>
+              <text x={pivotX + ovalArmLen * 0.55 + 8} y="92" textAnchor="start" fill="#e2e8f0" fontSize="9" fontWeight="600">
+                {lang === 'zh' ? '砧骨' : 'Incus'}
+              </text>
+              <text
+                x={(incusTipX + ovalFaceX) / 2}
+                y={118 + Math.max(footplateHalfH, 8) + 12}
+                textAnchor="middle"
+                fill="#f3ead8"
+                fontSize="9"
+                fontWeight="600"
+              >
+                {lang === 'zh' ? '鐙骨' : 'Stapes'}
               </text>
 
-              <g transform={`translate(${(oscPhase * 2.8).toFixed(1)}, 0)`}>
-                <line x1={220 + ovalArmLen + 30} y1="118" x2={220 + ovalArmLen + 78} y2="118" stroke={heatColor} strokeWidth="2.8" />
-                <polygon points={`${220 + ovalArmLen + 84},118 ${220 + ovalArmLen + 75},113 ${220 + ovalArmLen + 75},123`} fill={heatColor} />
-              </g>
-              <text x={220 + ovalArmLen + 36} y="106" fill="#fde68a" fontSize="10" fontWeight="600">
+              <text x={pivotX - drumArmLen - 16} y="194" textAnchor="middle" fill="#7dd3fc" fontSize="10" fontWeight="600">
+                A_drum ({areaRatio.toFixed(1)}×) · 1P
+              </text>
+              <text x={ovalFaceX + 16} y="162" textAnchor="middle" fill={heatColor} fontSize="10" fontWeight="700">
+                A_oval · {pressure.pressureGain.toFixed(1)}P
+              </text>
+              <text x={ovalFaceX + 12} y="102" textAnchor="start" fill="#fde68a" fontSize="9.5" fontWeight="600">
                 F_oval = {pressure.forceRatio.toFixed(2)} F_drum
               </text>
             </svg>
