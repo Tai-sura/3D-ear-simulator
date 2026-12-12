@@ -27,6 +27,7 @@ import type { BalanceAxis } from '../data/guidedTourData';
 import {
   BalanceFluidModule,
   BrainCortexModule,
+  type BrainNerveDockInfo,
   CochleaFluidModule,
   CortiMicroStage,
   MiddleEarDynamicsModule,
@@ -283,6 +284,8 @@ export class EarSceneManager {
   private cortexHaloMesh: THREE.Mesh | null = null;
   private audNerveStartW = new THREE.Vector3(0.68, 0.08, 0.14);
   private audNerveEndW = new THREE.Vector3(1.52, 0.08, 0.14);
+  private audNerveCurve: THREE.CatmullRomCurve3 | null = null;
+  private tmpPulsePt = new THREE.Vector3();
   private windowArrowsGroup = new THREE.Group();
   private ovalArrow: THREE.Group | null = null;
   private roundArrow: THREE.Group | null = null;
@@ -1167,11 +1170,109 @@ export class EarSceneManager {
     const incusBox = getWorldBox('Incus');
     const audNerveBox = getWorldBox('Auditory_Nerve');
 
-    if (audNerveBox) {
-      const ac = boxCenter(audNerveBox);
-      this.audNerveStartW.set(audNerveBox.min.x + 0.06, ac.y, ac.z);
-      this.audNerveEndW.set(audNerveBox.max.x - 0.04, ac.y, ac.z);
-      this.cortexNodeGroup.position.set(audNerveBox.max.x + 0.05, ac.y, ac.z);
+    const sampleNerveSlice = (mesh: THREE.Mesh, fracX: number, halfWidthFrac = 0.03) => {
+      const posAttr = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const v = new THREE.Vector3();
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (let i = 0; i < posAttr.count; i++) {
+        v.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
+        if (v.x < minX) minX = v.x;
+        if (v.x > maxX) maxX = v.x;
+      }
+      const span = Math.max(maxX - minX, 0.05);
+      const targetX = minX + span * fracX;
+      const halfW = Math.max(0.014, span * halfWidthFrac);
+      let sMinX = Infinity;
+      let sMaxX = -Infinity;
+      let sMinY = Infinity;
+      let sMaxY = -Infinity;
+      let sMinZ = Infinity;
+      let sMaxZ = -Infinity;
+      const slicePts: THREE.Vector3[] = [];
+      for (let i = 0; i < posAttr.count; i++) {
+        v.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
+        if (Math.abs(v.x - targetX) <= halfW) {
+          slicePts.push(v.clone());
+          if (v.x < sMinX) sMinX = v.x;
+          if (v.x > sMaxX) sMaxX = v.x;
+          if (v.y < sMinY) sMinY = v.y;
+          if (v.y > sMaxY) sMaxY = v.y;
+          if (v.z < sMinZ) sMinZ = v.z;
+          if (v.z > sMaxZ) sMaxZ = v.z;
+        }
+      }
+      const fallback = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+      const center =
+        slicePts.length > 0
+          ? new THREE.Vector3(
+              fracX > 0.9 ? sMaxX - 0.004 : (sMinX + sMaxX) * 0.5,
+              (sMinY + sMaxY) * 0.5,
+              (sMinZ + sMaxZ) * 0.5
+            )
+          : fallback;
+
+      // Sample 24-bin exact radial silhouette around (center.y, center.z) so bridges match rotated D-shaped stumps
+      const nBins = 24;
+      const profile = new Array<number>(nBins).fill(0);
+      for (const p of slicePts) {
+        const dy = p.y - center.y;
+        const dz = p.z - center.z;
+        let ang = Math.atan2(dy, dz);
+        if (ang < 0) ang += Math.PI * 2;
+        const bin = Math.floor((ang / (Math.PI * 2)) * nBins) % nBins;
+        const r = Math.hypot(dy, dz);
+        if (r > profile[bin]) profile[bin] = r;
+      }
+      const validVals = profile.filter((r) => r > 0);
+      const meanR = validVals.length > 0 ? validVals.reduce((a, b) => a + b, 0) / validVals.length : 0.055;
+      for (let b = 0; b < nBins; b++) {
+        if (profile[b] <= 0) {
+          let sum = 0;
+          let cnt = 0;
+          for (let off = 1; off <= 3; off++) {
+            const pR = profile[(b - off + nBins) % nBins];
+            const nR = profile[(b + off) % nBins];
+            if (pR > 0) {
+              sum += pR;
+              cnt++;
+            }
+            if (nR > 0) {
+              sum += nR;
+              cnt++;
+            }
+          }
+          profile[b] = cnt > 0 ? sum / cnt : meanR;
+        }
+      }
+      const smoothed = profile.map((_, b) => {
+        const prev = profile[(b - 1 + nBins) % nBins];
+        const curr = profile[b];
+        const next = profile[(b + 1) % nBins];
+        return THREE.MathUtils.clamp(prev * 0.25 + curr * 0.5 + next * 0.25, 0.018, 0.092);
+      });
+      return { center, profile: smoothed };
+    };
+
+    const audNervePart = this.parts.get('Auditory_Nerve');
+    const vestNervePart = this.parts.get('Vestibular_Nerve');
+    let nerveDock: BrainNerveDockInfo | undefined;
+
+    if (audNerveBox && audNervePart) {
+      const audSlices = [0.08, 0.30, 0.55, 0.78, 0.985].map((f) => sampleNerveSlice(audNervePart.mesh, f));
+      const audStart = audSlices[0];
+      const audStump = audSlices[audSlices.length - 1];
+      const vestStump = vestNervePart ? sampleNerveSlice(vestNervePart.mesh, 0.985) : null;
+      this.audNerveStartW.copy(audStart.center);
+      this.audNerveEndW.copy(audStump.center);
+      this.audNerveCurve = new THREE.CatmullRomCurve3(audSlices.map((s) => s.center));
+      this.cortexNodeGroup.position.set(audStump.center.x + 0.05, audStump.center.y, audStump.center.z);
+      nerveDock = {
+        audProfile: audStump.profile,
+        audCenterlineLocal: audSlices.slice(0, -1).map((s) => s.center.clone().sub(this.audNerveEndW)),
+        vestStumpLocal: vestStump ? vestStump.center.clone().sub(this.audNerveEndW) : null,
+        vestProfile: vestStump ? vestStump.profile : null,
+      };
     }
 
     // Oval / Round anti-phase pressure-release arrows (world space)
@@ -1285,7 +1386,7 @@ export class EarSceneManager {
     this.cortiStage.build();
     this.scene.add(this.cortiStage.group);
 
-    this.brainCortex.build(this.audNerveEndW, this.brainModelScene);
+    this.brainCortex.build(this.audNerveEndW, this.brainModelScene, nerveDock);
     this.scene.add(this.brainCortex.group);
 
     const eustBox = getWorldBox('Eustachian_Tube');
@@ -1622,12 +1723,18 @@ export class EarSceneManager {
 
     this.waveGroup.visible = isEar && this.motionEnabled && !prof.bypassOuterMiddle;
     this.boneConductionGroup.visible = isEar && this.motionEnabled && prof.bypassOuterMiddle;
-    this.neuralGroup.visible =
-      isEar && this.motionEnabled && this.neuralVisible && this.activeTab !== 'pressure' && this.balanceAxis === 'none';
-    this.brainCortex.group.visible =
+    const brainShowing =
       isEar &&
       this.neuralVisible &&
       (this.brainOverlayForced || this.activeTab === 'transduction' || this.singlePulseActive);
+    this.brainCortex.group.visible = brainShowing;
+    this.neuralGroup.visible =
+      isEar &&
+      this.motionEnabled &&
+      this.neuralVisible &&
+      this.activeTab !== 'pressure' &&
+      this.balanceAxis === 'none' &&
+      !brainShowing;
     this.cortexNodeGroup.visible =
       isEar &&
       this.motionEnabled &&
@@ -2283,12 +2390,17 @@ export class EarSceneManager {
       for (let i = 0; i < this.neuralPulses.length; i++) {
         const orb = this.neuralPulses[i];
         const fiberIdx = i % 3;
-        const dy = (fiberIdx - 1) * 0.022;
         const phase = (this.simTime * (0.32 + 0.18 * pulseStrength) + i / this.neuralPulses.length) % 1.0;
+        if (this.audNerveCurve) {
+          this.audNerveCurve.getPoint(phase, this.tmpPulsePt);
+        } else {
+          this.tmpPulsePt.lerpVectors(this.audNerveStartW, this.audNerveEndW, phase);
+        }
+        const frontOffsetZ = THREE.MathUtils.lerp(0.056, 0.044, phase);
         orb.position.set(
-          THREE.MathUtils.lerp(this.audNerveStartW.x, this.audNerveEndW.x, phase) + nerveShiftX,
-          THREE.MathUtils.lerp(this.audNerveStartW.y, this.audNerveEndW.y, phase) + dy + nerveShiftY,
-          THREE.MathUtils.lerp(this.audNerveStartW.z, this.audNerveEndW.z, phase) + (fiberIdx - 1) * 0.012 + nerveShiftZ
+          this.tmpPulsePt.x + nerveShiftX,
+          this.tmpPulsePt.y + (fiberIdx - 1) * 0.008 + nerveShiftY,
+          this.tmpPulsePt.z + frontOffsetZ + (fiberIdx - 1) * 0.006 + nerveShiftZ
         );
         const mat = orb.material as THREE.MeshBasicMaterial;
         if (dualActive) {
