@@ -71,6 +71,8 @@ export interface TourStage {
   splineWaypoints?: [number, number, number][];
   splineTargets?: [number, number, number][];
   audioZh?: string;
+  audioEn?: string;
+  durationSecEn?: number;
 }
 
 export const GUIDED_TOUR_STAGES: TourStage[] = [
@@ -78,7 +80,9 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
     id: 'overview',
     index: 0,
     durationSec: 11,
+    durationSecEn: 10,
     audioZh: 'audio/tour_zh/01-overview.mp3',
+    audioEn: 'audio/tour_en/01-overview.mp3',
     title: { zh: '三部分構造總覽', en: 'Three Regions of the Ear' },
     badge: { zh: '1/7 · 總覽', en: '1/7 · Overview' },
     subtitle: {
@@ -100,7 +104,9 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
     id: 'canalFlythrough',
     index: 1,
     durationSec: 11,
+    durationSecEn: 8,
     audioZh: 'audio/tour_zh/02-canalFlythrough.mp3',
+    audioEn: 'audio/tour_en/02-canalFlythrough.mp3',
     title: { zh: '耳道第一身穿梭', en: 'Ear Canal Fly-Through' },
     badge: { zh: '2/7 · 外耳穿梭', en: '2/7 · Fly-Through' },
     subtitle: {
@@ -134,7 +140,9 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
     id: 'ossicles',
     index: 2,
     durationSec: 16,
+    durationSecEn: 16,
     audioZh: 'audio/tour_zh/03-ossicles.mp3',
+    audioEn: 'audio/tour_en/03-ossicles.mp3',
     title: { zh: '聽小骨 26× 壓強放大', en: 'Ossicles 26× Amplification' },
     badge: { zh: '3/7 · 中耳槓桿', en: '3/7 · Middle Ear' },
     subtitle: {
@@ -156,7 +164,9 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
     id: 'eustachian',
     index: 3,
     durationSec: 13,
+    durationSecEn: 10,
     audioZh: 'audio/tour_zh/04-eustachian.mp3',
+    audioEn: 'audio/tour_en/04-eustachian.mp3',
     title: { zh: '耳咽管氣壓平衡動態', en: 'Eustachian Pressure Balance' },
     badge: { zh: '4/7 · 氣壓平衡', en: '4/7 · Pressure' },
     subtitle: {
@@ -178,7 +188,9 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
     id: 'cochleaCorti',
     index: 4,
     durationSec: 14,
+    durationSecEn: 11,
     audioZh: 'audio/tour_zh/05-cochleaCorti.mp3',
+    audioEn: 'audio/tour_en/05-cochleaCorti.mp3',
     title: { zh: '耳蝸行波 × 3D 毛細胞微觀', en: 'Cochlea Fluid & 3D Hair Cells' },
     badge: { zh: '5/7 · 內耳轉換', en: '5/7 · Hair Cells' },
     subtitle: {
@@ -200,7 +212,9 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
     id: 'balance',
     index: 5,
     durationSec: 12,
+    durationSecEn: 11,
     audioZh: 'audio/tour_zh/06-balance.mp3',
+    audioEn: 'audio/tour_en/06-balance.mp3',
     title: { zh: '半規管平衡系統（非聽覺）', en: 'Semicircular Canals (Balance)' },
     badge: { zh: '6/7 · 平衡感知', en: '6/7 · Balance' },
     subtitle: {
@@ -222,7 +236,9 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
     id: 'brainCortex',
     index: 6,
     durationSec: 11,
+    durationSecEn: 9,
     audioZh: 'audio/tour_zh/07-brainCortex.mp3',
+    audioEn: 'audio/tour_en/07-brainCortex.mp3',
     title: { zh: '聽神經上行 → 大腦顳葉聽覺中樞', en: 'Auditory Nerve → Brain Temporal Lobe' },
     badge: { zh: '7/7 · 大腦詮釋', en: '7/7 · Brain' },
     subtitle: {

@@ -355,8 +355,9 @@ export function App() {
   const playStageVoice = useCallback(
     (stage: (typeof GUIDED_TOUR_STAGES)[number], targetLang: Language) => {
       stopTourVoice();
-      if (targetLang === 'zh' && stage.audioZh && typeof Audio !== 'undefined') {
-        const audio = new Audio(`${import.meta.env.BASE_URL}${stage.audioZh}`);
+      const audioPath = targetLang === 'zh' ? stage.audioZh : stage.audioEn;
+      if (audioPath && typeof Audio !== 'undefined') {
+        const audio = new Audio(`${import.meta.env.BASE_URL}${audioPath}`);
         tourAudioRef.current = audio;
         void audio.play().catch(() => {});
         return;
@@ -406,8 +407,9 @@ export function App() {
         setCrystalCochlea(true);
       }
 
+      const stageDuration = lang === 'en' && stage.durationSecEn ? stage.durationSecEn : stage.durationSec;
       if (stage.splineWaypoints && stage.splineTargets) {
-        sceneRef.current?.flyAlongSpline(stage.splineWaypoints, stage.splineTargets, stage.durationSec - 0.6);
+        sceneRef.current?.flyAlongSpline(stage.splineWaypoints, stage.splineTargets, stageDuration - 0.6);
       } else {
         sceneRef.current?.flyAlongSpline(
           [
@@ -451,6 +453,7 @@ export function App() {
   useEffect(() => {
     if (!tourActive || !tourPlaying) return;
     const stage = GUIDED_TOUR_STAGES[Math.min(tourStageIdx, GUIDED_TOUR_STAGES.length - 1)];
+    const stageDuration = lang === 'en' && stage.durationSecEn ? stage.durationSecEn : stage.durationSec;
     let rafId = 0;
     let lastTs = performance.now();
     let elapsed = 0;
@@ -459,7 +462,7 @@ export function App() {
       const dt = Math.min((now - lastTs) / 1000, 0.1);
       lastTs = now;
       elapsed += dt;
-      const frac = Math.min(1, elapsed / stage.durationSec);
+      const frac = Math.min(1, elapsed / stageDuration);
       setTourStageProgress(frac);
 
       if (stage.id === 'overview') {
@@ -474,7 +477,7 @@ export function App() {
         setBalanceAxis(ax);
       }
 
-      if (elapsed >= stage.durationSec) {
+      if (elapsed >= stageDuration) {
         if (tourStageIdx + 1 < GUIDED_TOUR_STAGES.length) {
           applyTourStage(tourStageIdx + 1);
         } else {
@@ -487,7 +490,7 @@ export function App() {
     };
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [tourActive, tourPlaying, tourStageIdx, applyTourStage]);
+  }, [tourActive, tourPlaying, tourStageIdx, lang, applyTourStage]);
 
   useEffect(() => {
     if (!tourVoice) {
@@ -1206,7 +1209,7 @@ export function App() {
                         window.speechSynthesis.cancel();
                       }
                     } else if (tourVoice) {
-                      if (lang === 'zh' && tourAudioRef.current && tourAudioRef.current.paused && !tourAudioRef.current.ended) {
+                      if (tourAudioRef.current && tourAudioRef.current.paused && !tourAudioRef.current.ended) {
                         void tourAudioRef.current.play().catch(() => {});
                       } else {
                         playStageVoice(GUIDED_TOUR_STAGES[Math.min(tourStageIdx, GUIDED_TOUR_STAGES.length - 1)], lang);

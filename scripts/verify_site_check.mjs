@@ -460,7 +460,7 @@ async function run() {
     shots.eustachian_eardrum_closeup = await probeMetrics(page, false);
     await page.screenshot({ path: path.join(OUT_DIR, 'web_eustachian_eardrum_closeup.png') });
 
-    // 13c. Trigger Guided Tour to verify Cantonese MP3 request loads cleanly (HTTP 200)
+    // 13c. Trigger Guided Tour to verify Cantonese & English MP3 requests load cleanly (HTTP 200)
     await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => window.__ready === true, { timeout: 25000 });
@@ -470,7 +470,14 @@ async function run() {
       );
       if (btn) btn.click();
     });
-    await new Promise((r) => setTimeout(r, 900));
+    await new Promise((r) => setTimeout(r, 700));
+    await page.evaluate(() => {
+      const enBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.textContent && b.textContent.trim() === 'EN'
+      );
+      if (enBtn) enBtn.click();
+    });
+    await new Promise((r) => setTimeout(r, 700));
     shots.guided_tour_audio = await probeMetrics(page, false);
 
     // 14. Phase 2 Phone Split-Pane (390x844, ?tab=pressure)

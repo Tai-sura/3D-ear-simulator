@@ -192,7 +192,7 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
 
           <button
             onClick={onToggleVoice}
-            title={lang === 'zh' ? '廣東話真人旁白開關' : 'Voice Narration'}
+            title={lang === 'zh' ? '廣東話真人旁白開關' : 'Studio English Voiceover'}
             style={{
               display: 'flex',
               alignItems: 'center',
