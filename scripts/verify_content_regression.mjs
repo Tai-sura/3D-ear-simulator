@@ -28,6 +28,9 @@ const BANNED_STRINGS = [
   'HKDSE 高頻陷阱',
   'High Pitch (Base)',
   'Low Pitch (Apex)',
+  '顎帆張肌',
+  'Spiral organ containing perilymph',
+  '平衡感知中樞',
 ];
 
 const files = walkFiles(SRC_DIR);
@@ -52,13 +55,19 @@ const fCanal = 343 / (4 * 0.025);
 assert.equal(fCanal, 3430, 'Closed-open 25 mm ear canal fundamental resonance should be 3430 Hz');
 
 function freqToBasilarNorm(hz) {
-  const clamped = Math.max(100, Math.min(8000, hz));
-  const norm = (Math.log10(clamped) - Math.log10(100)) / (Math.log10(8000) - Math.log10(100));
-  return 0.92 + (0.08 - 0.92) * norm;
+  const clamped = Math.max(20, Math.min(20000, hz));
+  const xFromApex = Math.log10(clamped / 165.4 + 0.88) / 2.1;
+  return Math.max(0.04, Math.min(0.96, 1 - xFromApex));
 }
 assert.ok(
-  freqToBasilarNorm(4000) < freqToBasilarNorm(250),
-  'Base (high frequency 4000 Hz) must have smaller basilar U than Apex (low frequency 250 Hz)'
+  Math.abs(freqToBasilarNorm(4000) - 0.334) < 0.02,
+  'Greenwood 4000 Hz notch must sit at ~33% from cochlea base'
+);
+assert.ok(
+  freqToBasilarNorm(8000) < freqToBasilarNorm(4000) &&
+    freqToBasilarNorm(4000) < freqToBasilarNorm(1000) &&
+    freqToBasilarNorm(1000) < freqToBasilarNorm(250),
+  'Greenwood frequency-to-position order must progress monotonically Base -> Apex'
 );
 
 const phase2Txt = fs.readFileSync(path.join(SRC_DIR, 'data', 'phase2Data.ts'), 'utf8');

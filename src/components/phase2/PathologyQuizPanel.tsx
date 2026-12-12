@@ -290,7 +290,7 @@ export const PathologyQuizPanel: React.FC<PathologyQuizPanelProps> = ({
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
               <span style={{ fontSize: '11.2px', fontWeight: 600, color: '#e2e8f0' }}>
-                {lang === 'zh' ? '臨床聽力圖示意（0 = 正常，向下代表聽損 dB HL）' : 'Clinical Audiogram (dB HL Hearing Loss)'}
+                {lang === 'zh' ? '臨床聽力圖示意（dB HL 聽閾，向下代表聽損；與聲強 dB SPL 基準不同）' : 'Clinical Audiogram (dB HL Hearing Threshold Loss; distinct from physical dB SPL)'}
               </span>
               {pathology === 'nihl' && (
                 <span className="mono" style={{ fontSize: '10px', color: '#f87171', fontWeight: 700 }}>
@@ -382,6 +382,26 @@ export const PathologyQuizPanel: React.FC<PathologyQuizPanelProps> = ({
                 </>
               )}
             </svg>
+            <div
+              role="note"
+              style={{
+                marginTop: '6px',
+                padding: '6px 8px',
+                borderRadius: '6px',
+                fontSize: '11px',
+                lineHeight: 1.45,
+                color: '#cbd5e1',
+                background: 'rgba(15, 23, 42, 0.78)',
+                border: '1px solid rgba(148, 163, 184, 0.28)',
+              }}
+            >
+              <strong style={{ color: '#fbbf24' }}>
+                {lang === 'zh' ? '教學免責聲明：' : 'Educational Disclaimer: '}
+              </strong>
+              {lang === 'zh'
+                ? '以上聽力圖（dB HL）與病理模擬僅供 HKDSE 物理／生物課程學習示意，絕不構成臨床聽力檢查或醫療診斷依據；如有聽力不適，請諮詢註冊醫生或聽力學家。'
+                : 'This audiogram (dB HL) and pathology simulation are for HKDSE educational illustration only and do not constitute clinical audiometry or medical diagnosis.'}
+            </div>
           </div>
 
           {/* 3-Pathway Everyday Hearing Devices Comparison Table */}

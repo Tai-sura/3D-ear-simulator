@@ -44,18 +44,18 @@ const CORTI_STRUCTURES: CortiPartInfo[] = [
   {
     id: 'ihc',
     color: '#38bdf8',
-    zh: '內毛細胞 (IHC · 1 行梨形)',
-    en: 'Inner Hair Cell (IHC · 1 Row Flask)',
-    zhNote: '主要感覺受器，佔約 95% 傳入耳蝸神經纖維；直線排列靜纖毛不插入蓋膜，靠內淋巴流動徑向推彎，興奮半週期在底部突觸釋放脈衝。',
-    enNote: 'Primary sensory receptor supplying ~95% of afferent fibres. Linear stereocilia sit free below the TM in endolymph, bent by radial fluid shear; only excitation (+Z) triggers basal synaptic impulses.',
+    zh: '內毛細胞 (IHC · 1 行梨形 · 約 3,500 個)',
+    en: 'Inner Hair Cell (IHC · 1 Row · ~3,500 cells)',
+    zhNote: '人耳僅約 3,500 個，卻是主要感覺受器（佔約 95% 傳入螺旋神經節／耳蝸神經纖維）；直線排列靜纖毛不插入蓋膜，靠內淋巴流動徑向推彎，興奮半週期在底部突觸釋放脈衝。',
+    enNote: 'Only ~3,500 cells in humans yet supply ~95% of afferent fibres via the spiral ganglion. Linear stereocilia sit free below the TM in endolymph; only +Z deflection triggers basal synaptic impulses.',
   },
   {
     id: 'ohc',
     color: '#a78bfa',
-    zh: '外毛細胞 (OHC · 3 行圓柱形)',
-    en: 'Outer Hair Cells (OHC · 3 Rows Cylinder)',
-    zhNote: 'V 形靜纖毛最長頂端直接嵌入蓋膜底面；透過輕微主動伸縮作機械放大器，增強靈敏度與頻率分辨，而非主要傳送聽覺訊號。',
-    enNote: 'V-shaped tallest stereocilia embed directly into the tectorial membrane underside. Subtle active length modulation acts as a cochlear mechanical amplifier rather than the primary afferent pathway.',
+    zh: '外毛細胞 (OHC · 3 行圓柱形 · 約 12,000 個)',
+    en: 'Outer Hair Cells (OHC · 3 Rows · ~12,000 cells)',
+    zhNote: '數量達約 12,000 個，V 形靜纖毛最長頂端直接嵌入蓋膜底面；透過輕微主動伸縮作機械放大器，增強靈敏度與頻率分辨，而非主要傳送聽覺訊號。',
+    enNote: '~12,000 cells whose tallest V-shaped stereocilia embed into the tectorial membrane underside. Subtle active length modulation provides cochlear mechanical amplification rather than primary afferent output.',
   },
   {
     id: 'stereocilia',
@@ -100,10 +100,10 @@ const CORTI_STRUCTURES: CortiPartInfo[] = [
   {
     id: 'nerve',
     color: '#fde047',
-    zh: '耳蝸神經纖維 (源自 IHC 突觸)',
-    en: 'Cochlear Nerve Fibres (from IHC Synapses)',
-    zhNote: '金色傳入纖維直接從內毛細胞底部突觸發出；僅在興奮半週期放出一連串動作電位脈衝，脈衝密度隨分貝音量提高而增加。',
-    enNote: 'Golden afferent fibres originate directly from IHC basal synapses, firing action-potential bursts only during excitatory half-cycles with density scaling with dB.',
+    zh: '耳蝸神經纖維 (經螺旋神經節)',
+    en: 'Cochlear Nerve Fibres (Spiral Ganglion)',
+    zhNote: '金色傳入纖維經螺旋神經節源自內毛細胞底部突觸；僅在興奮半週期放出一連串動作電位脈衝，脈衝密度隨分貝音量提高而增加。',
+    enNote: 'Golden afferent fibres arising from IHC basal synapses via the spiral ganglion, firing action-potential bursts only during excitatory half-cycles with density scaling with dB.',
   },
 ];
 

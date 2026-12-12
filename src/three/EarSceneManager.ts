@@ -248,6 +248,10 @@ export class EarSceneManager {
   private brainOverlayForced = false;
   private earModelGroup: THREE.Object3D | null = null;
   private brainModelScene: THREE.Group | null = null;
+  private brainLoaded = false;
+  private brainLoading = false;
+  private savedNerveDock?: BrainNerveDockInfo;
+  private ovalCenterBaseW = new THREE.Vector3();
   private spiralCurvePts: { pos: THREE.Vector3; u: number }[] = [];
   private savedEarCamera: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 
@@ -371,8 +375,16 @@ export class EarSceneManager {
   private onCortiLabelsCallback?: (labels: ProjectedCortiLabel[]) => void;
   private onCochleaAnchorsCallback?: (anchors: CochleaAnchor[]) => void;
   private onPulseUpdateCallback?: (state: SinglePulseState) => void;
+  private onLoadProgressCallback?: (pct: number) => void;
+  private onViewModeChangeCallback?: (mode: ViewMode) => void;
+  private onBoneVisibleChangeCallback?: (show: boolean) => void;
+
+  private lastLabelsSig = '';
+  private lastCortiLabelsSig = '';
+  private lastCochleaAnchorsSig = '';
 
   private resizeObserver: ResizeObserver;
+  private resizeTimer: number | null = null;
   private disposed = false;
 
   constructor(
@@ -385,6 +397,9 @@ export class EarSceneManager {
       onCortiLabels?: (labels: ProjectedCortiLabel[]) => void;
       onCochleaAnchors?: (anchors: CochleaAnchor[]) => void;
       onPulseUpdate?: (state: SinglePulseState) => void;
+      onLoadProgress?: (pct: number) => void;
+      onViewModeChange?: (mode: ViewMode) => void;
+      onBoneVisibleChange?: (show: boolean) => void;
       onUserCameraInterrupt?: () => void;
       initialQuality?: QualityTier;
       initialMotion?: boolean;
@@ -398,6 +413,9 @@ export class EarSceneManager {
     this.onCortiLabelsCallback = callbacks.onCortiLabels;
     this.onCochleaAnchorsCallback = callbacks.onCochleaAnchors;
     this.onPulseUpdateCallback = callbacks.onPulseUpdate;
+    this.onLoadProgressCallback = callbacks.onLoadProgress;
+    this.onViewModeChangeCallback = callbacks.onViewModeChange;
+    this.onBoneVisibleChangeCallback = callbacks.onBoneVisibleChange;
     this.onUserCameraInterrupt = callbacks.onUserCameraInterrupt;
 
     const width = Math.max(container.clientWidth, 1);
@@ -499,7 +517,13 @@ export class EarSceneManager {
     this.setupBoneConductionRings();
     this.timer.connect(document);
 
-    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.resizeTimer !== null) window.clearTimeout(this.resizeTimer);
+      this.resizeTimer = window.setTimeout(() => {
+        this.resizeTimer = null;
+        this.handleResize();
+      }, 80);
+    });
     this.resizeObserver.observe(container);
 
     this.bindEvents();
@@ -1068,12 +1092,14 @@ export class EarSceneManager {
     const gltfLoader = new GLTFLoader().setDRACOLoader(dracoLoader);
 
     try {
-      const [gltf, thicknessTex, brainGltf] = await Promise.all([
-        gltfLoader.loadAsync(`${import.meta.env.BASE_URL}assets/human_ear.glb`),
+      const [gltf, thicknessTex] = await Promise.all([
+        gltfLoader.loadAsync(`${import.meta.env.BASE_URL}assets/human_ear.glb`, (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            this.onLoadProgressCallback?.(Math.min(96, Math.round((ev.loaded / ev.total) * 96)));
+          }
+        }),
         texLoader.loadAsync(`${import.meta.env.BASE_URL}assets/pinna_thickness.png`).catch(() => null),
-        gltfLoader.loadAsync(`${import.meta.env.BASE_URL}assets/brain_cortex.glb`).catch(() => null),
       ]);
-      this.brainModelScene = brainGltf?.scene ?? null;
 
       if (this.disposed) {
         thicknessTex?.dispose();
@@ -1177,6 +1203,7 @@ export class EarSceneManager {
 
       await this.renderer.compileAsync(this.scene, this.camera);
       this.renderFrame();
+      this.onLoadProgressCallback?.(100);
       window.__ready = true;
     } catch (err) {
       console.error('Failed to load human_ear.glb:', err);
@@ -1410,6 +1437,7 @@ export class EarSceneManager {
     if (drumBox && ovalBox && malleusBox && incusBox) {
       this.drumBasePos.copy(boxCenter(drumBox));
       const ovalCenterW = boxCenter(ovalBox);
+      this.ovalCenterBaseW.copy(ovalCenterW);
       const malHeadW = boxCenter(malleusBox);
       malHeadW.y = malleusBox.max.y - 0.06;
       const incHeadW = boxCenter(incusBox);
@@ -1499,7 +1527,7 @@ export class EarSceneManager {
     this.cortiStage.build();
     this.scene.add(this.cortiStage.group);
 
-    this.brainCortex.build(this.audNerveEndW, this.brainModelScene, nerveDock);
+    this.savedNerveDock = nerveDock;
     this.scene.add(this.brainCortex.group);
 
     const eustBox = getWorldBox('Eustachian_Tube');
@@ -1787,7 +1815,66 @@ export class EarSceneManager {
     this.flyTo(new THREE.Vector3(...preset.position), new THREE.Vector3(...preset.target));
   }
 
+  private ensureBrainLoaded(): void {
+    if (this.brainLoaded || this.brainLoading || this.disposed) return;
+    this.brainLoading = true;
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
+    const gltfLoader = new GLTFLoader().setDRACOLoader(dracoLoader);
+    gltfLoader
+      .loadAsync(`${import.meta.env.BASE_URL}assets/brain_cortex.glb`)
+      .then((brainGltf) => {
+        if (this.disposed) return;
+        this.brainModelScene = brainGltf?.scene ?? null;
+        this.brainCortex.build(this.audNerveEndW, this.brainModelScene, this.savedNerveDock);
+        this.brainLoaded = true;
+        this.syncOverlayVisibility();
+      })
+      .catch(() => {
+        if (this.disposed) return;
+        this.brainCortex.build(this.audNerveEndW, null, this.savedNerveDock);
+        this.brainLoaded = true;
+        this.syncOverlayVisibility();
+      })
+      .finally(() => {
+        this.brainLoading = false;
+        dracoLoader.dispose();
+      });
+  }
+
   public selectPart(id: EarPartId | null, focusCamera = false): void {
+    if (id) {
+      const part = this.parts.get(id);
+      const pairedId = EarSceneManager.CUTAWAY_PAIR_MAP[id];
+      const pairedPart = pairedId ? this.parts.get(pairedId) : undefined;
+      if (part) {
+        let changedVis = false;
+        if (this.isolatedPart !== null && this.isolatedPart !== id) {
+          this.isolatedPart = null;
+          changedVis = true;
+        }
+        if (this.hiddenParts.has(id)) {
+          this.hiddenParts.delete(id);
+          changedVis = true;
+        }
+        if (EAR_PARTS[id].isHousingTissue && !this.boneVisible) {
+          this.boneVisible = true;
+          this.onBoneVisibleChangeCallback?.(true);
+          changedVis = true;
+        }
+        if (changedVis) this.applyVisibilityAndMaterials();
+
+        const isAnyVisible = part.mesh.visible || Boolean(pairedPart?.mesh.visible);
+        if (!isAnyVisible) {
+          const targetMode: ViewMode = EAR_PARTS[id].isFrontCap ? 'exterior' : 'cutaway';
+          if (this.viewMode !== targetMode) {
+            this.viewMode = targetMode;
+            this.onViewModeChangeCallback?.(targetMode);
+            this.applyVisibilityAndMaterials();
+          }
+        }
+      }
+    }
     this.selectedId = id;
     this.updateSelectionVisuals();
     this.onSelectCallback?.(id);
@@ -1844,7 +1931,10 @@ export class EarSceneManager {
       isEar &&
       this.neuralVisible &&
       (this.brainOverlayForced || this.activeTab === 'transduction' || this.singlePulseActive);
-    this.brainCortex.group.visible = brainShowing;
+    if (brainShowing) {
+      this.ensureBrainLoaded();
+    }
+    this.brainCortex.group.visible = brainShowing && this.brainLoaded;
     this.neuralGroup.visible =
       isEar &&
       this.motionEnabled &&
@@ -1961,9 +2051,12 @@ export class EarSceneManager {
     }
     this.syncOverlayVisibility();
     if (mode === 'corti') {
+      this.lastLabelsSig = '';
+      this.lastCochleaAnchorsSig = '';
       this.onLabelsCallback?.([]);
       this.onCochleaAnchorsCallback?.([]);
     } else {
+      this.lastCortiLabelsSig = '';
       this.onCortiLabelsCallback?.([]);
     }
   }
@@ -2119,6 +2212,8 @@ export class EarSceneManager {
 
   public setLabelsVisible(visible: boolean): void {
     this.labelsVisible = visible;
+    this.lastLabelsSig = '';
+    this.lastCortiLabelsSig = '';
     if (!visible) {
       this.onLabelsCallback?.([]);
       this.onCortiLabelsCallback?.([]);
@@ -2162,10 +2257,11 @@ export class EarSceneManager {
 
   private updateSelectionVisuals(): void {
     const pulseStage = this.singlePulseActive ? this.getPulseStage(this.singlePulseProgress) : null;
+    const selectedPairId = this.selectedId ? EarSceneManager.CUTAWAY_PAIR_MAP[this.selectedId] : undefined;
     for (const [id, part] of this.parts) {
       const mat = part.mesh.material;
       if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
-      if (id === this.selectedId) {
+      if (id === this.selectedId || (selectedPairId !== undefined && id === selectedPairId)) {
         mat.emissive.setHex(0x0ea5e9);
         mat.emissiveIntensity = 0.55;
       } else if (this.regionGlow) {
@@ -2520,9 +2616,11 @@ export class EarSceneManager {
           const pDrum = this.leverDrumLine.geometry.getAttribute('position') as THREE.BufferAttribute;
           pDrum.setXYZ(1, this.drumBasePos.x + drumDisp, this.drumBasePos.y, this.drumBasePos.z);
           pDrum.needsUpdate = true;
-          const ovalW = new THREE.Box3().setFromObject(ovalWin.mesh).getCenter(new THREE.Vector3());
           const pOval = this.leverOvalLine.geometry.getAttribute('position') as THREE.BufferAttribute;
-          pOval.setXYZ(1, ovalW.x + ovalDisp, ovalW.y, ovalW.z);
+          const ox = this.ovalCenterBaseW.x + (ovalWin.mesh.position.x - ovalWin.basePosition.x);
+          const oy = this.ovalCenterBaseW.y + (ovalWin.mesh.position.y - ovalWin.basePosition.y);
+          const oz = this.ovalCenterBaseW.z + (ovalWin.mesh.position.z - ovalWin.basePosition.z);
+          pOval.setXYZ(1, ox + ovalDisp, oy, oz);
           pOval.needsUpdate = true;
         }
       }
@@ -2843,10 +2941,15 @@ export class EarSceneManager {
       return { id, x: sx, y: sy, visible: inFront && inside };
     };
 
-    this.onCochleaAnchorsCallback?.([
+    const out = [
       projectLocal('base', this.cochleaBaseAnchorLocal),
       projectLocal('apex', this.cochleaApexAnchorLocal),
-    ]);
+    ];
+    const sig = out.map((a) => `${a.id}:${a.visible ? 1 : 0}:${Math.round(a.x)}:${Math.round(a.y)}`).join('|');
+    if (sig !== this.lastCochleaAnchorsSig) {
+      this.lastCochleaAnchorsSig = sig;
+      this.onCochleaAnchorsCallback?.(out);
+    }
   }
 
   private emitProjectedLabels(): void {
@@ -2883,7 +2986,11 @@ export class EarSceneManager {
         visible: inFront && inside,
       });
     }
-    this.onLabelsCallback?.(projected);
+    const sig = projected.map((l) => `${l.id}:${l.visible ? 1 : 0}:${Math.round(l.x)}:${Math.round(l.y)}`).join('|');
+    if (sig !== this.lastLabelsSig) {
+      this.lastLabelsSig = sig;
+      this.onLabelsCallback?.(projected);
+    }
   }
 
   private emitCortiLabels(): void {
@@ -2908,7 +3015,11 @@ export class EarSceneManager {
         visible: inFront && inside,
       });
     }
-    this.onCortiLabelsCallback?.(projected);
+    const sig = projected.map((l) => `${l.id}:${l.visible ? 1 : 0}:${Math.round(l.x)}:${Math.round(l.y)}`).join('|');
+    if (sig !== this.lastCortiLabelsSig) {
+      this.lastCortiLabelsSig = sig;
+      this.onCortiLabelsCallback?.(projected);
+    }
   }
 
   public getPerfInfo(): PerfInfo {
@@ -2970,6 +3081,10 @@ export class EarSceneManager {
   public dispose(): void {
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
+    if (this.resizeTimer !== null) {
+      window.clearTimeout(this.resizeTimer);
+      this.resizeTimer = null;
+    }
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.cochleaFluid.dispose();

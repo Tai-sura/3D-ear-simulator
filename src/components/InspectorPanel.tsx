@@ -42,6 +42,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     () => typeof window !== 'undefined' && window.innerWidth < 768
   );
   const collapsed = controlledCollapsed ?? localCollapsed;
+  const [tagFilter, setTagFilter] = useState<'all' | 'Both' | 'Bio'>('all');
   const setCollapsed = (val: boolean) => {
     setLocalCollapsed(val);
     onToggleCollapse?.(val);
@@ -179,7 +180,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   border: '1px solid rgba(56, 189, 248, 0.3)',
                 }}
               >
-                HKDSE · {activeMeta.dseTag === 'Both' ? 'Bio + Phy' : activeMeta.dseTag}
+                HKDSE ·{' '}
+                {lang === 'zh'
+                  ? activeMeta.dseTag === 'Both'
+                    ? '跨科（物＋生）'
+                    : '生物'
+                  : activeMeta.dseTag === 'Both'
+                    ? 'Both (Phy+Bio)'
+                    : 'Bio'}
               </span>
               {selectedId && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
@@ -257,10 +265,59 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         )}
       </div>
 
+      {/* DSE Subject Filter Pills */}
+      <div
+        role="group"
+        aria-label={lang === 'zh' ? 'DSE 科目篩選' : 'DSE Subject Filter'}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '4px',
+          padding: '8px 12px 6px',
+          borderBottom: '1px solid var(--border-hairline)',
+          background: 'rgba(6, 10, 18, 0.38)',
+        }}
+      >
+        {(
+          [
+            { id: 'all' as const, zh: '全部 (23)', en: 'All (23)' },
+            { id: 'Both' as const, zh: '跨科（物＋生）', en: 'Both (Phy+Bio)' },
+            { id: 'Bio' as const, zh: '生物', en: 'Bio' },
+          ] as const
+        ).map((pill) => {
+          const active = tagFilter === pill.id;
+          return (
+            <button
+              key={pill.id}
+              onClick={() => setTagFilter(pill.id)}
+              aria-pressed={active}
+              style={{
+                flex: pill.id === 'Both' ? 1.35 : 1,
+                minHeight: '30px',
+                padding: '4px 6px',
+                borderRadius: '6px',
+                fontSize: '11px',
+                fontWeight: active ? 700 : 500,
+                cursor: 'pointer',
+                color: active ? '#e0f2fe' : '#94a3b8',
+                background: active ? 'rgba(14, 116, 144, 0.45)' : 'rgba(15, 23, 42, 0.55)',
+                border: `1px solid ${active ? 'rgba(56, 189, 248, 0.65)' : 'rgba(148, 163, 184, 0.16)'}`,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {pill[lang]}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Grouped Anatomical List */}
       <div className="med-scroll" style={{ flex: 1, overflowY: 'auto', padding: '10px 12px' }}>
         {regions.map((reg) => {
-          const items = PART_ORDER.map((id) => EAR_PARTS[id]).filter((p) => p.region === reg);
+          const items = PART_ORDER.map((id) => EAR_PARTS[id]).filter(
+            (p) => p.region === reg && !p.isDisplayCapOnly && (tagFilter === 'all' || p.dseTag === tagFilter)
+          );
+          if (items.length === 0) return null;
           const rMeta = REGION_LABELS[reg];
           const allRegHidden = items.length > 0 && items.every((it) => hiddenParts.has(it.id));
           return (
@@ -355,11 +412,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         onClick={() => onSelectPart(item.id, true)}
                         style={{
                           flex: 1,
+                          minHeight: '36px',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
+                          gap: '6px',
                           textAlign: 'left',
-                          padding: '6px 6px 6px 9px',
+                          padding: '7px 6px 7px 9px',
                           background: 'transparent',
                           border: 'none',
                           fontSize: '12px',
@@ -369,8 +428,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         }}
                       >
                         <span>{item.name[lang]}</span>
-                        <span className="mono" style={{ fontSize: '10px', color: '#64748b' }}>
-                          {item.dseTag}
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: '10.5px',
+                            color: item.dseTag === 'Both' ? '#38bdf8' : '#34d399',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {lang === 'zh' ? (item.dseTag === 'Both' ? '跨科' : '生物') : item.dseTag}
                         </span>
                       </button>
                       <button

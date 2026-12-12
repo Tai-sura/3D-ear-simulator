@@ -56,6 +56,9 @@ interface EarViewportProps {
   onSelectCortiPart?: (id: CortiLabelId) => void;
   onHoverPart: (id: EarPartId | null) => void;
   onStats: (stats: SceneStats) => void;
+  onLoadProgress?: (pct: number) => void;
+  onViewModeChange?: (mode: ViewMode) => void;
+  onBoneVisibleChange?: (visible: boolean) => void;
   onPulseUpdate?: (state: SinglePulseState) => void;
   onBackToFullEar?: () => void;
   onUserCameraInterrupt?: () => void;
@@ -258,6 +261,9 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   onSelectCortiPart,
   onHoverPart,
   onStats,
+  onLoadProgress,
+  onViewModeChange,
+  onBoneVisibleChange,
   onPulseUpdate,
   onBackToFullEar,
   onUserCameraInterrupt,
@@ -268,6 +274,12 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   onPulseRef.current = onPulseUpdate;
   const onInterruptRef = useRef(onUserCameraInterrupt);
   onInterruptRef.current = onUserCameraInterrupt;
+  const onLoadProgressRef = useRef(onLoadProgress);
+  onLoadProgressRef.current = onLoadProgress;
+  const onViewModeChangeRef = useRef(onViewModeChange);
+  onViewModeChangeRef.current = onViewModeChange;
+  const onBoneVisibleChangeRef = useRef(onBoneVisibleChange);
+  onBoneVisibleChangeRef.current = onBoneVisibleChange;
   const [labels, setLabels] = useState<ProjectedLabel[]>([]);
   const [cortiLabels, setCortiLabels] = useState<ProjectedCortiLabel[]>([]);
   const [cochleaAnchors, setCochleaAnchors] = useState<CochleaAnchor[]>([]);
@@ -287,6 +299,9 @@ export const EarViewport: React.FC<EarViewportProps> = ({
       onSelect: onSelectPart,
       onHover: onHoverPart,
       onStats,
+      onLoadProgress: (pct) => onLoadProgressRef.current?.(pct),
+      onViewModeChange: (mode) => onViewModeChangeRef.current?.(mode),
+      onBoneVisibleChange: (vis) => onBoneVisibleChangeRef.current?.(vis),
       onLabels: (proj) => setLabels(proj),
       onCortiLabels: (proj) => setCortiLabels(proj),
       onCochleaAnchors: (anchors) => setCochleaAnchors(anchors),
@@ -449,7 +464,16 @@ export const EarViewport: React.FC<EarViewportProps> = ({
       />
 
       {/* Three.js Canvas Mount */}
-      <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
+      <div
+        ref={mountRef}
+        role="img"
+        aria-label={
+          lang === 'zh'
+            ? '互動式 3D 人耳解剖與聽覺力學模型視窗'
+            : 'Interactive 3D Human Ear Anatomy and Auditory Mechanics Viewport'
+        }
+        style={{ width: '100%', height: '100%' }}
+      />
 
       {/* 3D Leader-Line SVG + Interactive Callout Pills */}
       {showLabels && placedLabels.length > 0 && (

@@ -29,7 +29,17 @@ body,
   background: var(--bg-obsidian);
   color: var(--text-primary);
   font-family: var(--font-sans);
+}
+
+canvas,
+button {
   user-select: none;
+}
+
+:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .mono {
@@ -62,6 +72,17 @@ input[type='range'].med-slider::-webkit-slider-thumb {
   background: var(--accent-cyan);
   border: 2px solid #060a12;
   box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+}
+
+@media (pointer: coarse) {
+  input[type='range'].med-slider {
+    height: 8px;
+  }
+
+  input[type='range'].med-slider::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+  }
 }
 
 /* Custom sleek scrollbar for anatomy inspector */

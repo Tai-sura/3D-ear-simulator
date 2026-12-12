@@ -267,13 +267,12 @@ export function calcCanalFundamentalHz(): number {
   return SPEED_OF_SOUND / (4 * EAR_CANAL_LENGTH_M);
 }
 
-/** Map 100-8000 Hz logarithmically to shader U coordinate: 0.08 = base (high f), 0.92 = apex (low f). */
+/** Human Greenwood cochlear frequency-place map: 0.04 = base (20 kHz), 0.96 = apex (20 Hz), 4 kHz ~ 0.33. */
 export function freqToBasilarNorm(hz: number): number {
-  const clamped = Math.max(100, Math.min(8000, hz));
-  const logMin = Math.log10(100);
-  const logMax = Math.log10(8000);
-  const norm = (Math.log10(clamped) - logMin) / (logMax - logMin);
-  return 0.92 + (0.08 - 0.92) * norm;
+  const clamped = Math.max(20, Math.min(20000, hz));
+  const xFromApex = Math.log10(clamped / 165.4 + 0.88) / 2.1;
+  const uFromBase = 1 - xFromApex;
+  return Math.max(0.04, Math.min(0.96, uFromBase));
 }
 
 export interface EverydayDbPreset {
@@ -498,8 +497,8 @@ export const PATHOLOGIES: PathologyProfile[] = [
       en: 'Prolonged >85 dB noise permanently destroys basal high-frequency sensory hair cells near the oval window (irreversible), blurring speech consonants.',
     },
     mechanism: {
-      zh: '3D 耳蝸基部亮紅警示且臨床聽力圖在 4 kHz 出現明顯凹陷（4 kHz 切跡）：調至 3000–6000 Hz 時幾乎無神經脈衝發出，低頻（<500 Hz）則大致保留。',
-      en: 'Basal cochlea shows warning tint and clinical audiogram drops sharply at 4 kHz (4 kHz notch); >2.5 kHz stimuli yield sparse nerve impulses.',
+      zh: '3D 耳蝸基部亮紅警示且臨床聽力圖在 4 kHz 出現明顯凹陷（臨床常見於 3000–6000 Hz，本模擬器於 >2.5 kHz 觸發神經脈衝大幅衰減），低頻（<500 Hz）則大致保留。',
+      en: 'Basal cochlea shows warning tint and clinical audiogram drops sharply at 4 kHz (typical 3–6 kHz notch; simulator attenuates impulses >2.5 kHz), while <500 Hz remains largely intact.',
     },
     examTip: {
       zh: '生物與醫學物理跨科考點：外耳道於 ~3.4 kHz 駐波共振令該頻段最敏感，亦因此最易在強噪音下率先出現臨床「4 kHz 聽力切跡（Notch）」。',

@@ -119,11 +119,11 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
   const magSparkOn = motionEnabled && !magDamaged && Math.abs(magOsc) > 0.35;
 
   const tonotopicTicks = [
-    { hz: '20 kHz', u: 0.04, col: '#fb7185' },
+    { hz: '20 kHz', u: freqToBasilarNorm(20000), col: '#fb7185' },
     { hz: '4 kHz', u: freqToBasilarNorm(4000), col: '#f59e0b' },
     { hz: '1 kHz', u: freqToBasilarNorm(1000), col: '#2dd4bf' },
     { hz: '250 Hz', u: freqToBasilarNorm(250), col: '#38bdf8' },
-    { hz: '20 Hz', u: 0.96, col: '#818cf8' },
+    { hz: '20 Hz', u: freqToBasilarNorm(20), col: '#818cf8' },
   ];
 
   // Helper for Organ of Corti curved stereocilia hairs (4 graduated cilia per cell)
@@ -906,6 +906,8 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
             max={1}
             step={0.005}
             value={freqSliderT}
+            aria-label={lang === 'zh' ? '主頻率 f1 滑桿' : 'Primary Frequency f1 Slider'}
+            aria-valuetext={`${frequencyHz} Hz`}
             onChange={(e) => {
               const t = parseFloat(e.target.value);
               const hz = Math.round(Math.pow(10, Math.log10(100) + t * (Math.log10(8000) - Math.log10(100))));
@@ -1009,6 +1011,8 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
               max={1}
               step={0.005}
               value={freq2SliderT}
+              aria-label={lang === 'zh' ? '第二頻率 f2 滑桿' : 'Second Frequency f2 Slider'}
+              aria-valuetext={`${secondFrequencyHz} Hz`}
               onChange={(e) => {
                 const t = parseFloat(e.target.value);
                 const hz = Math.round(Math.pow(10, Math.log10(100) + t * (Math.log10(8000) - Math.log10(100))));

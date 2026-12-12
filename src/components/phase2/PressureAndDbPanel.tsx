@@ -511,6 +511,8 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                 max={30}
                 step={0.5}
                 value={areaRatio}
+                aria-label={lang === 'zh' ? '鼓膜與卵圓窗面積比' : 'Eardrum to Oval Window Area Ratio'}
+                aria-valuetext={`${areaRatio.toFixed(1)}×`}
                 onChange={(e) => onChangeAreaRatio(parseFloat(e.target.value))}
               />
             </label>
@@ -531,6 +533,8 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                 max={2.0}
                 step={0.05}
                 value={leverRatio}
+                aria-label={lang === 'zh' ? '聽小骨槓桿力臂比' : 'Ossicular Lever Ratio'}
+                aria-valuetext={`${leverRatio.toFixed(2)}×`}
                 onChange={(e) => onChangeLeverRatio(parseFloat(e.target.value))}
               />
             </label>
@@ -634,9 +638,16 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                 max={130}
                 step={1}
                 value={soundDb}
+                aria-label={lang === 'zh' ? '聲強級滑桿' : 'Sound Intensity Level Slider'}
+                aria-valuetext={`${soundDb} dB`}
                 onChange={(e) => onChangeSoundDb(parseInt(e.target.value, 10))}
               />
             </label>
+            <div style={{ fontSize: '10.5px', color: '#94a3b8', lineHeight: 1.45 }}>
+              {lang === 'zh'
+                ? '註：瀏覽器純音試聽為保護聽力已作安全動態壓縮，耳機實際輸出遠低於所示數值（亦區別於聽力圖 dB HL 基準）。'
+                : 'Note: Browser pure-tone playback is safety-compressed to protect hearing and does not emit true physical dB SPL (which also differs from clinical dB HL).'}
+            </div>
 
             {/* N Identical Sources vs Inverse-Square Distance Comparison */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
@@ -735,16 +746,16 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '2px', gap: '4px', flexWrap: 'wrap' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', fontWeight: 600, color: '#e2e8f0' }}>
                 <Activity size={13} color="#2dd4bf" />
-                {lang === 'zh' ? 'ISO 226 等響曲線（示意／近似）' : 'ISO 226 Equal-Loudness Contours (Approx.)'}
+                {lang === 'zh' ? 'ISO 226 等響曲線（dB SPL 近似示意）' : 'ISO 226 Equal-Loudness Contours (dB SPL Approx.)'}
               </span>
               <span className="mono" style={{ fontSize: '10.5px', color: '#5eead4' }}>
-                {frequencyHz} Hz · {soundDb} dB (SIL)
+                {frequencyHz} Hz · {soundDb} dB (SIL/SPL)
               </span>
             </div>
             <div style={{ fontSize: '10.5px', color: '#94a3b8', marginBottom: '4px' }}>
               {lang === 'zh'
-                ? '響度（phon）≠ 聲強級（dB）：同一等響線在不同頻率需不同 dB，~3–4 kHz 聽閾最低。'
-                : 'Loudness (phon) ≠ SIL (dB): equal perceived loudness spans varied dB across frequencies, dipping around 3–4 kHz.'}
+                ? '響度（phon）≠ 聲強級（dB SPL）：等響線於 ~3–4 kHz 聽閾最低；臨床聽力圖則用 dB HL 標度。'
+                : 'Loudness (phon) ≠ physical dB SPL: equal-loudness thresholds dip around 3–4 kHz (distinct from clinical dB HL).'}
             </div>
 
             <svg

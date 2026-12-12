@@ -61,6 +61,7 @@ export interface EarPartMeta {
   showLabelByDefault?: boolean;
   isFrontCap?: boolean;
   isCutawayOnly?: boolean;
+  isDisplayCapOnly?: boolean;
   isTranslucentShellInXray?: boolean;
   isHousingTissue?: boolean;
 }
@@ -151,6 +152,7 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     focusTarget: [-0.08, -0.06, -0.04],
     showLabelByDefault: true,
     isFrontCap: true,
+    isDisplayCapOnly: true,
     isTranslucentShellInXray: true,
   },
   Eardrum: {
@@ -176,10 +178,10 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     dseTag: 'Both',
     name: { zh: '聽小骨：錘骨', en: 'Ear Bones · Malleus' },
     shortLabel: { zh: '錘骨（聽小骨）', en: 'Ear Bones (Malleus)' },
-    subtitle: { zh: '聽小骨鏈首節 · 放大並傳遞振動', en: 'Amplify & Transmit Vibrations from Eardrum' },
+    subtitle: { zh: '聽小骨鏈首節 · 傳遞振動並放大壓強', en: 'Transmits Vibrations & Amplifies Pressure' },
     description: {
-      zh: '三塊聽小骨的第一塊：錘骨柄緊貼鼓膜，與砧骨、鐙骨組成槓桿系統，放大並傳遞來自鼓膜的振動至卵圓窗。',
-      en: 'First of the three ear bones attached to the eardrum; works as a lever system with the incus and stapes to amplify and transmit vibrations to the oval window.',
+      zh: '三塊聽小骨的第一塊：錘骨柄緊貼鼓膜，與砧骨、鐙骨組成槓桿系統（力臂比約 1.3×），配合鼓膜與卵圓窗面積比（20×），共將壓強放大 26 倍傳至卵圓窗（留意位移幅度反而略減）。',
+      en: 'First of the three ear bones attached to the eardrum; acts with the incus and stapes as a lever (~1.3× force gain) plus 20× area ratio to amplify pressure 26× onto the oval window (while displacement amplitude slightly decreases).',
     },
     explodeStage: 2,
     explodeOffset: [-0.18, 0.44, 0.22],
@@ -289,6 +291,7 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     focusTarget: [0.78, -0.83, -0.24],
     showLabelByDefault: true,
     isFrontCap: true,
+    isDisplayCapOnly: true,
     isTranslucentShellInXray: true,
   },
   Vestibule: {
@@ -296,7 +299,7 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     region: 'inner',
     dseTag: 'Bio',
     name: { zh: '前庭（內耳骨迷路核心）', en: 'Vestibule' },
-    subtitle: { zh: '連接卵圓窗與半規管 · 平衡感知中樞', en: 'Central Equilibrium Chamber (Not Hearing)' },
+    subtitle: { zh: '連接卵圓窗與半規管 · 平衡感受器（前庭囊）', en: 'Equilibrium Receptor Chamber (Not Hearing)' },
     description: {
       zh: '位於耳蝸與三條半規管之間的中央骨性腔室（屬平衡系統，非聽覺器官），外側嵌有卵圓窗，內部卵圓囊與球囊負責感知重力與直線加速運動。',
       en: 'Central bony chamber between the cochlea and semicircular canals (balance system, not hearing), framing the oval window and housing utricle/saccule.',
@@ -361,7 +364,7 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     subtitle: { zh: '內含外淋巴（上／下管）與內淋巴（中管）', en: 'Perilymph (Upper/Lower) & Endolymph (Central Canal)' },
     description: {
       zh: '內部設有上管與下管（充滿外淋巴）及中管（充滿內淋巴）。卵圓窗振動推動上管外淋巴 → 傳至中管內淋巴並刺激感覺毛細胞 → 同時外淋巴振動傳至圓窗外凸釋壓。',
-      en: 'Spiral organ containing perilymph (upper & lower canals) and endolymph (central canal). Vibrations pass from oval window → perilymph → endolymph → sensory hair cells, and exit via the round window.',
+      en: 'Spiral-shaped bony cochlea containing perilymph (upper & lower canals) and endolymph (central canal). Vibrations pass from oval window → perilymph → endolymph → sensory hair cells, and exit via the round window.',
     },
     explodeStage: 2,
     explodeOffset: [0.76, -0.14, -0.15],
@@ -372,7 +375,7 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
   },
   Cochlea_Shell_Front: {
     id: 'Cochlea_Shell_Front',
-    region: 'housing',
+    region: 'inner',
     dseTag: 'Both',
     name: { zh: '耳蝸（完整蝸牛螺旋外殼）', en: 'Cochlea (Full 360° Spiral Shell)' },
     shortLabel: { zh: '耳蝸', en: 'Cochlea' },
@@ -387,6 +390,7 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     focusTarget: [0.69, 0.10, 0.17],
     showLabelByDefault: true,
     isFrontCap: true,
+    isDisplayCapOnly: true,
     isTranslucentShellInXray: true,
   },
   Basilar_Membrane: {
@@ -513,7 +517,7 @@ export const EAR_PARTS: Record<EarPartId, EarPartMeta> = {
     region: 'housing',
     dseTag: 'Bio',
     name: { zh: '咽鼓管旁橫紋肌群', en: 'Inferior Striated Muscle & Fascia' },
-    subtitle: { zh: '顎帆張肌與頸側肌群', en: 'Tensor Veli Palatini & Cervical Muscle' },
+    subtitle: { zh: '腭帆張肌與頸側肌群', en: 'Tensor Veli Palatini & Cervical Muscle' },
     description: {
       zh: '沿耳咽管下方及顱底走行的橫紋肌束，負責牽拉並短暫開啟耳咽管軟骨部，協助吞嚥時平衡中耳氣壓。',
       en: 'Striated muscle bellies running inferior to the temporal bone and Eustachian tube, assisting tubal dilation during swallowing.',

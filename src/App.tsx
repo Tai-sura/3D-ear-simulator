@@ -99,8 +99,17 @@ function readUrlStartupParams() {
   const validTabs = new Set<AppTabId>(['anatomy', 'transduction', 'pressure', 'cochlea', 'pathology']);
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
+  let storedLang: string | null = null;
+  try {
+    storedLang = window.localStorage.getItem('ear_sim_lang');
+  } catch {
+    storedLang = null;
+  }
+  const initialLang: Language =
+    langParam === 'en' ? 'en' : langParam === 'zh' ? 'zh' : storedLang === 'en' ? 'en' : 'zh';
+
   return {
-    lang: (langParam === 'en' ? 'en' : 'zh') as Language,
+    lang: initialLang,
     tab: (tabParam && validTabs.has(tabParam as AppTabId) ? tabParam : 'anatomy') as AppTabId,
     tabLocked: lockParam === '1' || lockParam === 'true',
     teachMode: teachParam === '1' || teachParam === 'true',
@@ -187,8 +196,27 @@ export function App() {
     meshes: 0,
     triangles: 0,
     loaded: false,
-    qualityTier: 'high',
+    qualityTier: startup.initialQuality ?? 'high',
   });
+  const [qualityTier, setQualityTier] = useState<QualityTier>(startup.initialQuality ?? 'high');
+  const [loadProgress, setLoadProgress] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
+    }
+    try {
+      window.localStorage.setItem('ear_sim_lang', lang);
+    } catch {
+      // ignore restricted storage contexts
+    }
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('lang', lang);
+      url.searchParams.set('tab', activeTab);
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, [lang, activeTab]);
 
   useEffect(() => {
     const onResize = () => {
@@ -370,6 +398,12 @@ export function App() {
     setCortiCameraPreset('crossSection');
     setSelectedCortiPart('ihc');
     setBalanceAxis('none');
+    stopTourVoice();
+    void audioRef.current?.setEnabled(false);
+    setAudioEnabled(false);
+    if (!startup.tabLocked) {
+      setActiveTab('anatomy');
+    }
     setTourActive(false);
     setTourPlaying(false);
     setTourStageIdx(0);
@@ -749,6 +783,47 @@ export function App() {
           </button>
 
           <button
+            onClick={() => {
+              const order: QualityTier[] = ['high', 'balanced', 'fast'];
+              const nextTier = order[(order.indexOf(qualityTier) + 1) % order.length];
+              setQualityTier(nextTier);
+              sceneRef.current?.setQualityTier(nextTier);
+            }}
+            title={
+              lang === 'zh'
+                ? '切換 3D 渲染畫質（高 / 平衡 / 流暢）'
+                : 'Cycle 3D Render Quality (High / Balanced / Fast)'
+            }
+            aria-label={lang === 'zh' ? '切換 3D 畫質等級' : 'Cycle 3D Quality Tier'}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '4px 8px',
+              borderRadius: '6px',
+              fontSize: '11px',
+              cursor: 'pointer',
+              color: '#cbd5e1',
+              background: 'rgba(15, 23, 42, 0.65)',
+              border: '1px solid rgba(148, 163, 184, 0.25)',
+            }}
+          >
+            <span className="mono" style={{ color: '#38bdf8', fontSize: '10.5px' }}>
+              {qualityTier === 'high'
+                ? lang === 'zh'
+                  ? '畫質:高'
+                  : 'Q:High'
+                : qualityTier === 'balanced'
+                ? lang === 'zh'
+                  ? '畫質:中'
+                  : 'Q:Bal'
+                : lang === 'zh'
+                ? '畫質:速'
+                : 'Q:Fast'}
+            </span>
+          </button>
+
+          <button
             onClick={handleReset}
             title={lang === 'zh' ? '重設全部' : 'Reset'}
             style={{
@@ -835,7 +910,13 @@ export function App() {
             onSelectPart={(id) => setSelectedId(id)}
             onSelectCortiPart={(id) => setSelectedCortiPart(id)}
             onHoverPart={(id) => setHoveredId(id)}
-            onStats={(s) => setStats(s)}
+            onStats={(s) => {
+              setStats(s);
+              setQualityTier(s.qualityTier);
+            }}
+            onLoadProgress={setLoadProgress}
+            onViewModeChange={setViewMode}
+            onBoneVisibleChange={setBoneVisible}
             onPulseUpdate={setPulseState}
             onBackToFullEar={() => handleToggleMicroView('ear')}
             onUserCameraInterrupt={() => setTourPlaying(false)}
@@ -1115,6 +1196,8 @@ export function App() {
                     <input
                       type="range"
                       className="med-slider"
+                      aria-label={lang === 'zh' ? '3D 模型拆解程度' : '3D Explode Separation'}
+                      aria-valuetext={`${Math.round(explode * 100)}%`}
                       min={0}
                       max={1}
                       step={0.01}
@@ -1181,6 +1264,8 @@ export function App() {
                     <input
                       type="range"
                       className="med-slider"
+                      aria-label={lang === 'zh' ? '測試聲音頻率' : 'Test Sound Frequency'}
+                      aria-valuetext={`${frequencyHz} Hz`}
                       min={0}
                       max={1}
                       step={0.005}
@@ -1454,14 +1539,44 @@ export function App() {
             >
               <div
                 className="glass-panel mono"
+                role="progressbar"
+                aria-label={lang === 'zh' ? '3D 人耳模型載入進度' : '3D Human Ear Model Loading Progress'}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={loadProgress}
                 style={{
-                  padding: '12px 20px',
-                  borderRadius: '8px',
+                  padding: '14px 20px',
+                  borderRadius: '10px',
                   fontSize: '12px',
                   color: '#7dd3fc',
+                  minWidth: '240px',
+                  textAlign: 'center',
                 }}
               >
-                {lang === 'zh' ? '載入 3D 人耳解剖模型中...' : 'Loading 3D Human Ear GLB...'}
+                <div style={{ marginBottom: '8px' }}>
+                  {lang === 'zh'
+                    ? `載入 3D 人耳解剖模型中... ${loadProgress}%`
+                    : `Loading 3D Human Ear GLB... ${loadProgress}%`}
+                </div>
+                <div
+                  style={{
+                    width: '100%',
+                    height: '6px',
+                    borderRadius: '999px',
+                    background: 'rgba(148, 163, 184, 0.2)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.max(4, Math.min(100, loadProgress))}%`,
+                      height: '100%',
+                      borderRadius: '999px',
+                      background: 'linear-gradient(90deg, #38bdf8, #2dd4bf)',
+                      transition: 'width 120ms ease-out',
+                    }}
+                  />
+                </div>
               </div>
             </div>
           )}

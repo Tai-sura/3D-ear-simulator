@@ -361,6 +361,7 @@ async function run() {
         0.55
       );
     });
+    await page.waitForFunction(() => (window.__app?.getPerfInfo?.()?.triangles ?? 0) > 950000, { timeout: 8000 });
     await new Promise((r) => setTimeout(r, 850));
     shots.brain_cortex = await probeMetrics(page, false);
     await page.screenshot({ path: path.join(OUT_DIR, 'web_brain_cortex.png') });
