@@ -192,11 +192,12 @@ function deconflictCortiLabels(
   raw: ProjectedCortiLabel[],
   width: number,
   height: number,
-  inspectorCollapsed = false
+  inspectorCollapsed = false,
+  isSplitMode = false
 ): PositionedCortiLabel[] {
-  if (width < 640) return [];
-  const rightSafeMargin = width > 900 && !inspectorCollapsed ? 392 : 84;
-  const visible = raw.filter((l) => l.visible && l.x < width - rightSafeMargin + 24);
+  if (width < 480) return [];
+  const rightSafeMargin = !isSplitMode && width > 900 && !inspectorCollapsed ? 392 : 76;
+  const visible = raw.filter((l) => l.visible && (isSplitMode || l.x < width - rightSafeMargin + 24));
   if (visible.length === 0) return [];
 
   const topItems: PositionedCortiLabel[] = [];
@@ -206,11 +207,12 @@ function deconflictCortiLabels(
     if (CORTI_LABELS[l.id].topArc) topItems.push(base);
     else botItems.push(base);
   }
-  const minX = 78;
+  const minX = 76;
   const maxX = Math.max(minX + 120, width - rightSafeMargin - 16);
-  const gap = width < 900 ? 86 : 112;
-  spreadRowHorizontally(topItems, minX, maxX, gap, 72, height - 122, true);
-  spreadRowHorizontally(botItems, minX, maxX, gap, 72, height - 122, false);
+  const gap = width < 720 ? 84 : 110;
+  const yLow = isSplitMode ? height - 74 : height - 122;
+  spreadRowHorizontally(topItems, minX, maxX, gap, 72, yLow, true);
+  spreadRowHorizontally(botItems, minX, maxX, gap, 72, yLow, false);
   return [...topItems, ...botItems];
 }
 
@@ -422,9 +424,13 @@ export const EarViewport: React.FC<EarViewportProps> = ({
     () => (showLabels && microView === 'ear' ? deconflictLabels(labels, dims.w, dims.h, inspectorCollapsed) : []),
     [labels, showLabels, microView, dims.w, dims.h, inspectorCollapsed]
   );
+  const isSplitView = activeTab !== 'anatomy';
   const placedCortiLabels = useMemo(
-    () => (labelsVisible && microView === 'corti' ? deconflictCortiLabels(cortiLabels, dims.w, dims.h, inspectorCollapsed) : []),
-    [cortiLabels, labelsVisible, microView, dims.w, dims.h, inspectorCollapsed]
+    () =>
+      labelsVisible && microView === 'corti'
+        ? deconflictCortiLabels(cortiLabels, dims.w, dims.h, inspectorCollapsed, isSplitView)
+        : [],
+    [cortiLabels, labelsVisible, microView, dims.w, dims.h, inspectorCollapsed, isSplitView]
   );
   const compactCaptionMeta = dims.w < 900 && selectedId ? EAR_PARTS[selectedId] : null;
 
@@ -652,7 +658,7 @@ export const EarViewport: React.FC<EarViewportProps> = ({
             position: 'absolute',
             top: '12px',
             left: '12px',
-            right: inspectorCollapsed ? '148px' : dims.w >= 900 ? '342px' : '12px',
+            right: activeTab !== 'anatomy' ? '12px' : inspectorCollapsed ? '148px' : dims.w >= 900 ? '342px' : '12px',
             zIndex: 22,
             display: 'flex',
             alignItems: 'center',

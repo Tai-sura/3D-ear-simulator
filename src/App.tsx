@@ -562,7 +562,7 @@ export function App() {
   };
 
   const isSplitMode = activeTab !== 'anatomy';
-  const effectiveLabelsVisible = activeTab === 'anatomy' && labelsVisible && !teachMode;
+  const effectiveLabelsVisible = (activeTab === 'anatomy' || microView === 'corti') && labelsVisible && !teachMode;
   const visibleTabs = startup.tabLocked ? APP_TABS.filter((t) => t.id === activeTab) : APP_TABS;
 
   return (
@@ -698,7 +698,7 @@ export function App() {
             <span>{audioEnabled ? (lang === 'zh' ? '純音：開' : 'Tone: On') : lang === 'zh' ? '純音：關' : 'Tone: Off'}</span>
           </button>
 
-          {!isCompactScreen && activeTab === 'anatomy' && (
+          {!isCompactScreen && (activeTab === 'anatomy' || microView === 'corti') && (
             <button
               onClick={() => setLabelsVisible((v) => !v)}
               style={{
