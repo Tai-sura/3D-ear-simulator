@@ -54,7 +54,7 @@ const APP_TABS: { id: AppTabId; zh: string; en: string }[] = [
   { id: 'anatomy', zh: '3D 解剖', en: '3D Anatomy' },
   { id: 'transduction', zh: '① 訊號轉換', en: '1. Transduction' },
   { id: 'pressure', zh: '② 壓強與分貝', en: '2. Pressure & dB' },
-  { id: 'cochlea', zh: '③ 頻率分辨', en: '3. Pitch Map' },
+  { id: 'cochlea', zh: '③ 頻率分辨', en: '3. Frequency Map' },
   { id: 'pathology', zh: '病理與自測', en: 'Pathology & Quiz' },
 ];
 
@@ -629,7 +629,7 @@ export function App() {
             }}
           >
             <Presentation size={13} />
-            <span>{teachMode ? (lang === 'zh' ? '投影中' : 'Teach On') : lang === 'zh' ? '投影模式' : 'Teach'}</span>
+            <span>{teachMode ? (lang === 'zh' ? '提問中' : 'Quiz Mode') : lang === 'zh' ? '課堂提問' : 'Classroom'}</span>
           </button>
 
           <button
@@ -649,7 +649,7 @@ export function App() {
             }}
           >
             {audioEnabled ? <Volume2 size={13} color="#5eead4" /> : <VolumeX size={13} />}
-            <span>{audioEnabled ? (lang === 'zh' ? '音效開' : 'Audio') : lang === 'zh' ? '靜音' : 'Muted'}</span>
+            <span>{audioEnabled ? (lang === 'zh' ? '純音：開' : 'Tone: On') : lang === 'zh' ? '純音：關' : 'Tone: Off'}</span>
           </button>
 
           {!isCompactScreen && activeTab === 'anatomy' && (
@@ -1077,7 +1077,7 @@ export function App() {
                     }}
                   >
                     {motionEnabled ? <Pause size={12} /> : <Play size={12} />}
-                    <span>{lang === 'zh' ? '振動預覽' : 'Motion'}</span>
+                    <span>{lang === 'zh' ? '振動動畫' : 'Vibration'}</span>
                   </button>
 
                   <div style={{ display: 'flex', gap: '3px' }}>
@@ -1106,7 +1106,7 @@ export function App() {
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
                     <span style={{ fontSize: '11px', color: '#94a3b8' }}>
-                      {lang === 'zh' ? '測試頻率' : 'Freq'}
+                      {lang === 'zh' ? '測試頻率' : 'Frequency'}
                     </span>
                     <input
                       type="range"
@@ -1140,7 +1140,7 @@ export function App() {
                     }}
                   >
                     <Microscope size={12} />
-                    <span>{lang === 'zh' ? '毛細胞微觀' : '3D Corti'}</span>
+                    <span>{lang === 'zh' ? '毛細胞微觀' : 'Hair Cells 3D'}</span>
                   </button>
 
                   <button
@@ -1178,7 +1178,7 @@ export function App() {
                           : 'Balance'
                         : lang === 'zh'
                         ? `平衡:${balanceAxis === 'pitch' ? '點頭' : balanceAxis === 'yaw' ? '搖頭' : '側傾'}`
-                        : `Balance:${balanceAxis}`}
+                        : `Balance: ${balanceAxis === 'pitch' ? 'Nod' : balanceAxis === 'yaw' ? 'Shake' : 'Tilt'}`}
                     </span>
                   </button>
 
@@ -1247,7 +1247,7 @@ export function App() {
                       {pathology !== 'blockedEustachian'
                         ? lang === 'zh'
                           ? '鼓膜氣壓'
-                          : 'Eardrum P'
+                          : 'Eardrum Pressure'
                         : lang === 'zh'
                         ? `氣壓:${eustachianMode === 'ascentOutward' ? '外凸' : eustachianMode === 'fluDescentInward' ? '內陷' : '平衡'}`
                         : `Drum:${eustachianMode === 'ascentOutward' ? 'Bulge' : eustachianMode === 'fluDescentInward' ? 'Retract' : 'Equal'}`}

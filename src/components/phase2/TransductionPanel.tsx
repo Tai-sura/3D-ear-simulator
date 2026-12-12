@@ -356,7 +356,7 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
             }}
           >
             {autoPlay ? <Pause size={12} /> : <Play size={12} />}
-            <span>{autoPlay ? (lang === 'zh' ? '暫停導覽' : 'Pause') : lang === 'zh' ? '自動導覽' : 'Auto Tour'}</span>
+            <span>{autoPlay ? (lang === 'zh' ? '暫停步驟' : 'Pause') : lang === 'zh' ? '自動播步驟' : 'Auto-Step'}</span>
           </button>
         </div>
       </div>
@@ -408,11 +408,11 @@ export const TransductionPanel: React.FC<TransductionPanelProps> = ({
           >
             {lang === 'zh'
               ? exaggeratedMotion
-                ? '教學放大振幅 2.2×：開'
-                : '教學放大振幅：關'
+                ? '放大振動幅度：開'
+                : '放大振動幅度：關'
               : exaggeratedMotion
-              ? 'Teach Amp 2.2×: On'
-              : 'Teach Amp: 1×'}
+              ? 'Exaggerate Vibration: On'
+              : 'Exaggerate Vibration: Off'}
           </button>
         )}
       </div>

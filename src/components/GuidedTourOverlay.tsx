@@ -365,7 +365,7 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
             }}
           >
             {voiceEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-            <span>{lang === 'zh' ? '粵語旁白' : 'Voice'}</span>
+            <span>{lang === 'zh' ? '粵語旁白' : 'EN Voice'}</span>
           </button>
 
           <button

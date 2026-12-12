@@ -247,7 +247,7 @@ export const PressureAndDbPanel: React.FC<PressureAndDbPanelProps> = ({
                 }}
               >
                 <Eye size={11} />
-                <span>{lang === 'zh' ? '3D 力臂熱圖' : '3D Vector Overlay'}</span>
+                <span>{lang === 'zh' ? '3D 槓桿與力箭頭' : '3D Lever & Forces'}</span>
               </button>
             )}
           </div>
