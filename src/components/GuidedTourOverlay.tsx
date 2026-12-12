@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Language } from '../data/earAnatomy';
+import type { EustachianPressureMode } from '../data/phase2Data';
 import { GUIDED_TOUR_STAGES, type TourStage } from '../data/guidedTourData';
 
 interface GuidedTourOverlayProps {
@@ -20,12 +21,14 @@ interface GuidedTourOverlayProps {
   playing: boolean;
   stageProgress: number;
   voiceEnabled: boolean;
+  eustachianMode?: EustachianPressureMode;
   compact?: boolean;
   onTogglePlay: () => void;
   onPrevStage: () => void;
   onNextStage: () => void;
   onSelectStage: (idx: number) => void;
   onToggleVoice: () => void;
+  onChangeEustachianMode?: (mode: EustachianPressureMode) => void;
   onClose: () => void;
 }
 
@@ -63,12 +66,14 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
   playing,
   stageProgress,
   voiceEnabled,
+  eustachianMode = 'ascentOutward',
   compact = false,
   onTogglePlay,
   onPrevStage,
   onNextStage,
   onSelectStage,
   onToggleVoice,
+  onChangeEustachianMode,
   onClose,
 }) => {
   const stage: TourStage = GUIDED_TOUR_STAGES[Math.min(stageIndex, GUIDED_TOUR_STAGES.length - 1)];
@@ -409,6 +414,95 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
       >
         {renderHighlightedText(stage.subtitle[lang], stage.keywords[lang])}
       </p>
+
+      {/* Stage 4 Interactive Eardrum Pressure State Switcher */}
+      {stage.id === 'eustachian' && onChangeEustachianMode && (
+        <div
+          data-tour-eustachian-bar="true"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '6px',
+            flexWrap: 'wrap',
+            marginBottom: '7px',
+            padding: '5px 8px',
+            borderRadius: '6px',
+            background: 'rgba(15, 23, 42, 0.72)',
+            border: '1px solid rgba(148, 163, 184, 0.22)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+            {(
+              [
+                {
+                  id: 'ascentOutward' as const,
+                  zh: '外凸（中耳正壓）',
+                  en: 'Bulge Out (+P)',
+                  accent: '#fb923c',
+                },
+                {
+                  id: 'fluDescentInward' as const,
+                  zh: '內陷（中耳負壓）',
+                  en: 'Retract In (-P)',
+                  accent: '#60a5fa',
+                },
+                {
+                  id: 'equalized' as const,
+                  zh: '吞嚥平衡',
+                  en: 'Swallow & Equalize',
+                  accent: '#2dd4bf',
+                },
+              ] as const
+            ).map((opt) => {
+              const sel = eustachianMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  data-eustachian-btn={opt.id}
+                  onClick={() => onChangeEustachianMode(opt.id)}
+                  style={{
+                    padding: '3px 8px',
+                    borderRadius: '4px',
+                    fontSize: '10.5px',
+                    fontWeight: sel ? 700 : 500,
+                    cursor: 'pointer',
+                    color: sel ? '#060a12' : '#e2e8f0',
+                    background: sel ? opt.accent : 'rgba(15, 23, 42, 0.85)',
+                    border: `1px solid ${sel ? opt.accent : `${opt.accent}66`}`,
+                  }}
+                >
+                  {opt[lang]}
+                </button>
+              );
+            })}
+          </div>
+          <span
+            className="mono"
+            style={{
+              fontSize: '10px',
+              color:
+                eustachianMode === 'ascentOutward'
+                  ? '#fdba74'
+                  : eustachianMode === 'fluDescentInward'
+                  ? '#93c5fd'
+                  : '#5eead4',
+            }}
+          >
+            {lang === 'zh'
+              ? eustachianMode === 'ascentOutward'
+                ? 'P中耳 > P大氣 · 鼓膜外凸繃緊'
+                : eustachianMode === 'fluDescentInward'
+                ? 'P大氣 > P中耳 · 鼓膜內陷繃緊'
+                : 'P中耳 = P大氣 · 恢復自由振動'
+              : eustachianMode === 'ascentOutward'
+              ? 'P_mid > P_atm · Bulging'
+              : eustachianMode === 'fluDescentInward'
+              ? 'P_atm > P_mid · Retracted'
+              : 'P_mid = P_atm · Balanced'}
+          </span>
+        </div>
+      )}
 
       {/* Clickable Stage Step Pills */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>

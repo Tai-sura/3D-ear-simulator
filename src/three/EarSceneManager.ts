@@ -94,6 +94,8 @@ interface EardrumUniforms {
   uPhase: { value: number };
   uAmp: { value: number };
   uBulge: { value: number };
+  uBulgeNorm: { value: number };
+  uEqFlash: { value: number };
 }
 
 class MedicalGTAOPass extends GTAOPass {
@@ -220,6 +222,10 @@ export class EarSceneManager {
   private microView: 'ear' | 'corti' = 'ear';
   private balanceAxis: BalanceAxis = 'none';
   private eustachianMode: EustachianPressureMode = 'ascentOutward';
+  private prevEustachianMode: EustachianPressureMode = 'ascentOutward';
+  private currentEardrumBulge = 0;
+  private currentEardrumBulgeNorm = 0;
+  private eardrumEqFlash = 0;
   private spotlightParts: Set<EarPartId> | null = null;
   private regionGlow: 'outer' | 'middle' | 'inner' | null = null;
   private brainOverlayForced = false;
@@ -308,6 +314,8 @@ export class EarSceneManager {
     uPhase: { value: 0.0 },
     uAmp: { value: 1.0 },
     uBulge: { value: 0.0 },
+    uBulgeNorm: { value: 0.0 },
+    uEqFlash: { value: 0.0 },
   };
   private pinnaSSSuniforms: { uThicknessMap: { value: THREE.Texture | null }; uHasMap: { value: number } } = {
     uThicknessMap: { value: null },
@@ -881,12 +889,14 @@ export class EarSceneManager {
     mat.customProgramCacheKey = () => 'pinna_sss_thickness_v2';
   }
 
-  /** Umbo-centered radial bell membrane displacement keeping outer fibrocartilage annulus pinned. */
+  /** Umbo-centered radial dome displacement keeping outer fibrocartilage annulus pinned, plus strain heatmap. */
   private injectEardrumFlexShader(mat: THREE.MeshPhysicalMaterial): void {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPhase = this.eardrumUniforms.uPhase;
       shader.uniforms.uAmp = this.eardrumUniforms.uAmp;
       shader.uniforms.uBulge = this.eardrumUniforms.uBulge;
+      shader.uniforms.uBulgeNorm = this.eardrumUniforms.uBulgeNorm;
+      shader.uniforms.uEqFlash = this.eardrumUniforms.uEqFlash;
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -894,18 +904,65 @@ export class EarSceneManager {
           `#include <common>
            uniform float uPhase;
            uniform float uAmp;
-           uniform float uBulge;`
+           uniform float uBulge;
+           uniform float uBulgeNorm;
+           varying float vDrumEnv;
+           varying float vDrumR;`
+        )
+        .replace(
+          '#include <beginnormal_vertex>',
+          `#include <beginnormal_vertex>
+           vec3 drumNIn = vec3(0.861, 0.509, 0.0);
+           vec3 drumTanU = vec3(-0.509, 0.861, 0.0);
+           float uPlane = dot(position, drumTanU) / 0.315;
+           float vPlane = position.z / 0.335;
+           float rNorm = length(vec2(uPlane, vPlane));
+           float rimPin = smoothstep(0.95, 0.14, rNorm);
+           float drumEnv = rimPin * rimPin;
+           float slopeScale = clamp(uBulge * 3.8, -0.55, 0.55) * rimPin * smoothstep(0.02, 0.25, rNorm);
+           vec3 radialTan = normalize(drumTanU * uPlane + vec3(0.0, 0.0, vPlane) + vec3(0.0001));
+           objectNormal = normalize(objectNormal + radialTan * slopeScale);`
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-           float drumR2 = dot(position.yz, position.yz);
-           float drumEnv = exp(-drumR2 / 0.042) * smoothstep(0.11, 0.015, drumR2);
-           float drumFlex = (uBulge + sin(uPhase) * uAmp * 0.014) * drumEnv;
-           transformed.x += drumFlex;`
+           vDrumEnv = drumEnv;
+           vDrumR = rNorm;
+           float drumFlex = (uBulge + sin(uPhase) * uAmp * 0.016) * drumEnv;
+           transformed += drumNIn * drumFlex;`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uPhase;
+           uniform float uBulgeNorm;
+           uniform float uEqFlash;
+           varying float vDrumEnv;
+           varying float vDrumR;`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           float bulgeMag = clamp(abs(uBulgeNorm), 0.0, 1.0);
+           if (bulgeMag > 0.01) {
+             vec3 outwardCol = vec3(1.0, 0.38, 0.12);
+             vec3 inwardCol  = vec3(0.20, 0.56, 1.0);
+             vec3 strainCol = uBulgeNorm < 0.0 ? outwardCol : inwardCol;
+             float dirSign = uBulgeNorm < 0.0 ? 1.0 : -1.0;
+             float contour = 0.5 + 0.5 * sin(vDrumR * 22.0 - dirSign * uPhase * 0.75);
+             float strainMask = vDrumEnv * bulgeMag;
+             diffuseColor.rgb = mix(diffuseColor.rgb, strainCol, strainMask * 0.45);
+             totalEmissiveRadiance += strainCol * strainMask * (0.58 + 0.28 * contour);
+           }
+           if (uEqFlash > 0.01) {
+             float ringWave = smoothstep(0.32, 0.0, abs(vDrumR - (1.0 - uEqFlash) * 0.95));
+             totalEmissiveRadiance += vec3(0.18, 0.90, 0.78) * uEqFlash * (vDrumEnv * 0.45 + ringWave * 0.65);
+           }`
         );
     };
-    mat.customProgramCacheKey = () => 'eardrum_radial_flex_v2';
+    mat.customProgramCacheKey = () => 'eardrum_radial_flex_v3';
   }
 
   private async loadEarGLB(): Promise<void> {
@@ -1525,17 +1582,33 @@ export class EarSceneManager {
     }
   }
 
+  private getTargetEardrumBulge(): { bulge: number; norm: number } {
+    if (this.pathology === 'blockedEustachian') {
+      if (this.eustachianMode === 'ascentOutward') return { bulge: -0.115, norm: -1.0 };
+      if (this.eustachianMode === 'fluDescentInward') return { bulge: 0.105, norm: 1.0 };
+      return { bulge: 0.0, norm: 0.0 };
+    }
+    if (this.eardrumBulgeOverride !== null) {
+      const norm = THREE.MathUtils.clamp(this.eardrumBulgeOverride / 0.105, -1, 1);
+      return { bulge: this.eardrumBulgeOverride, norm };
+    }
+    return { bulge: 0.0, norm: 0.0 };
+  }
+
   private getPathologyProfile() {
     const base = PATHOLOGIES.find((p) => p.id === this.pathology) ?? PATHOLOGIES[0];
-    if (this.pathology === 'blockedEustachian' && this.eardrumBulgeOverride !== null) {
-      const isEqualized = Math.abs(this.eardrumBulgeOverride) < 0.001;
+    if (this.pathology === 'blockedEustachian') {
+      const target = this.getTargetEardrumBulge();
+      const isEqualized =
+        this.eustachianMode === 'equalized' ||
+        (this.eardrumBulgeOverride !== null && Math.abs(this.eardrumBulgeOverride) < 0.001);
       return {
         ...base,
-        eardrumBulge: this.eardrumBulgeOverride,
-        eardrumAmpScale: isEqualized ? 1.0 : base.eardrumAmpScale,
-        ossicleAmpScale: isEqualized ? 1.0 : base.ossicleAmpScale,
-        cochleaDriveScale: isEqualized ? 1.0 : base.cochleaDriveScale,
-        neuralRate: isEqualized ? 1.0 : base.neuralRate,
+        eardrumBulge: target.bulge,
+        eardrumAmpScale: isEqualized ? 1.0 : 0.22,
+        ossicleAmpScale: isEqualized ? 1.0 : 0.28,
+        cochleaDriveScale: isEqualized ? 1.0 : 0.35,
+        neuralRate: isEqualized ? 1.0 : 0.42,
       };
     }
     return base;
@@ -1598,7 +1671,13 @@ export class EarSceneManager {
     const active = this.motionEnabled ? 1.0 : 0.0;
     const teachBoost =
       this.exaggeratedMotion && (this.activeTab === 'transduction' || this.activeTab === 'pressure') ? 2.15 : 1.0;
-    this.eardrumUniforms.uBulge.value = prof.eardrumBulge;
+    if (this.reducedMotion) {
+      const target = this.getTargetEardrumBulge();
+      this.currentEardrumBulge = target.bulge;
+      this.currentEardrumBulgeNorm = target.norm;
+      this.eardrumUniforms.uBulge.value = target.bulge;
+      this.eardrumUniforms.uBulgeNorm.value = target.norm;
+    }
     this.eardrumUniforms.uAmp.value = active * prof.eardrumAmpScale * dbAmp * teachBoost;
     this.basilarUniforms.uNihl.value = prof.highFreqLoss ? 1.0 : 0.0;
     this.basilarUniforms.uActive.value = active * prof.cochleaDriveScale * dbAmp;
@@ -1667,8 +1746,12 @@ export class EarSceneManager {
   }
 
   public setEustachianMode(mode: EustachianPressureMode): void {
+    if (mode === 'equalized' && this.prevEustachianMode !== 'equalized' && this.pathology === 'blockedEustachian') {
+      this.eardrumEqFlash = 1.0;
+    }
+    this.prevEustachianMode = mode;
     this.eustachianMode = mode;
-    this.syncOverlayVisibility();
+    this.syncPhase2Uniforms();
   }
 
   public setSpotlightParts(ids: EarPartId[] | null): void {
@@ -1739,6 +1822,15 @@ export class EarSceneManager {
         part.mesh.scale.copy(part.baseScale);
       }
       this.applyExplode(this.explodeAmount);
+      const malleus = this.parts.get('Malleus');
+      if (malleus) {
+        malleus.mesh.rotation.z = malleus.baseRotation.z + this.currentEardrumBulgeNorm * 0.13;
+        malleus.mesh.position.x += this.currentEardrumBulge * 0.26;
+      }
+      const incus = this.parts.get('Incus');
+      if (incus) {
+        incus.mesh.rotation.z = incus.baseRotation.z + this.currentEardrumBulgeNorm * 0.055;
+      }
     }
   }
 
@@ -2004,6 +2096,21 @@ export class EarSceneManager {
       if (u >= 1) this.cameraAnim.active = false;
     }
 
+    const targetBulge = this.getTargetEardrumBulge();
+    const bulgeDamp = this.reducedMotion ? 1.0 : 1 - Math.exp(-dt * 7.5);
+    this.currentEardrumBulge = THREE.MathUtils.lerp(this.currentEardrumBulge, targetBulge.bulge, bulgeDamp);
+    this.currentEardrumBulgeNorm = THREE.MathUtils.lerp(this.currentEardrumBulgeNorm, targetBulge.norm, bulgeDamp);
+    if (this.eardrumEqFlash > 0) {
+      this.eardrumEqFlash = Math.max(0, this.eardrumEqFlash - dt * 0.9);
+    }
+    this.eardrumUniforms.uBulge.value = this.currentEardrumBulge;
+    this.eardrumUniforms.uBulgeNorm.value = this.currentEardrumBulgeNorm;
+    this.eardrumUniforms.uEqFlash.value = this.eardrumEqFlash;
+
+    const malleusBulgeRot = this.currentEardrumBulgeNorm * 0.13;
+    const malleusBulgeShiftX = this.currentEardrumBulge * 0.26;
+    const incusBulgeRot = this.currentEardrumBulgeNorm * 0.055;
+
     if (this.motionEnabled) {
       const prof = this.getPathologyProfile();
       const dbAmp = 0.45 + 0.75 * Math.max(0, Math.min(1, (this.soundDb - 20) / 90));
@@ -2092,11 +2199,19 @@ export class EarSceneManager {
       const ossGain = prof.ossicleAmpScale * this.pressureGainFactor * dbAmp * teachBoost;
       const malleus = this.parts.get('Malleus');
       if (malleus) {
-        malleus.mesh.rotation.z = s * 0.048 * prof.eardrumAmpScale * dbAmp * teachBoost;
+        const mt = this.getStageProgress(EAR_PARTS.Malleus.explodeStage, this.explodeAmount);
+        const [mx, my, mz] = EAR_PARTS.Malleus.explodeOffset;
+        malleus.mesh.rotation.z =
+          malleus.baseRotation.z + malleusBulgeRot + s * 0.048 * prof.eardrumAmpScale * dbAmp * teachBoost;
+        malleus.mesh.position.set(
+          malleus.basePosition.x + mx * mt + malleusBulgeShiftX,
+          malleus.basePosition.y + my * mt,
+          malleus.basePosition.z + mz * mt
+        );
       }
       const incus = this.parts.get('Incus');
       if (incus) {
-        incus.mesh.rotation.z = s * 0.038 * ossGain;
+        incus.mesh.rotation.z = incus.baseRotation.z + incusBulgeRot + s * 0.038 * ossGain;
       }
 
       const stapes = this.parts.get('Stapes');
@@ -2227,6 +2342,21 @@ export class EarSceneManager {
       );
       this.middleEarDynamics.update(this.simTime, this.eustachianMode, true);
     } else {
+      const malleus = this.parts.get('Malleus');
+      if (malleus) {
+        const mt = this.getStageProgress(EAR_PARTS.Malleus.explodeStage, this.explodeAmount);
+        const [mx, my, mz] = EAR_PARTS.Malleus.explodeOffset;
+        malleus.mesh.rotation.z = malleus.baseRotation.z + malleusBulgeRot;
+        malleus.mesh.position.set(
+          malleus.basePosition.x + mx * mt + malleusBulgeShiftX,
+          malleus.basePosition.y + my * mt,
+          malleus.basePosition.z + mz * mt
+        );
+      }
+      const incus = this.parts.get('Incus');
+      if (incus) {
+        incus.mesh.rotation.z = incus.baseRotation.z + incusBulgeRot;
+      }
       this.balanceFluid.update(this.simTime, this.balanceAxis, false);
       this.cortiStage.update(this.simTime, this.frequencyHz, 0.7, 1.0, this.pathology === 'nihl', false);
       this.brainCortex.update(this.simTime, 0.5, false, false);

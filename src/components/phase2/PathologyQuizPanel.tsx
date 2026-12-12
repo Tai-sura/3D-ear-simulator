@@ -194,6 +194,8 @@ export const PathologyQuizPanel: React.FC<PathologyQuizPanelProps> = ({
                   ] as const
                 ).map((opt) => {
                   const sel = eustachianMode === opt.id;
+                  const accent =
+                    opt.id === 'ascentOutward' ? '#fb923c' : opt.id === 'fluDescentInward' ? '#60a5fa' : '#2dd4bf';
                   return (
                     <button
                       key={opt.id}
@@ -203,10 +205,10 @@ export const PathologyQuizPanel: React.FC<PathologyQuizPanelProps> = ({
                         borderRadius: '5px',
                         fontSize: '10.8px',
                         cursor: 'pointer',
-                        color: sel ? '#060a12' : '#fef3c7',
+                        color: sel ? '#060a12' : '#e2e8f0',
                         fontWeight: sel ? 700 : 500,
-                        background: sel ? (opt.id === 'equalized' ? '#2dd4bf' : '#fbbf24') : 'rgba(15, 23, 42, 0.72)',
-                        border: `1px solid ${opt.id === 'equalized' ? 'rgba(45,212,191,0.55)' : 'rgba(251,191,36,0.45)'}`,
+                        background: sel ? accent : 'rgba(15, 23, 42, 0.72)',
+                        border: `1px solid ${sel ? accent : `${accent}77`}`,
                       }}
                     >
                       {opt[lang]}

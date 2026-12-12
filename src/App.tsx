@@ -5,6 +5,7 @@ import {
   Compass,
   Eye,
   Film,
+  Gauge,
   Languages,
   Microscope,
   Pause,
@@ -119,6 +120,7 @@ export function App() {
   const sceneRef = useRef<EarSceneManager | null>(null);
   const audioRef = useRef<EarAudioEngine | null>(null);
   const tourAudioRef = useRef<HTMLAudioElement | null>(null);
+  const eustachianManualLockRef = useRef<boolean>(false);
   const startup = useRef(readUrlStartupParams()).current;
 
   const [lang, setLang] = useState<Language>(startup.lang);
@@ -208,9 +210,9 @@ export function App() {
   const eardrumBulgeOverride =
     pathology === 'blockedEustachian'
       ? eustachianMode === 'ascentOutward'
-        ? -0.026
+        ? -0.115
         : eustachianMode === 'fluDescentInward'
-        ? 0.026
+        ? 0.105
         : 0.0
       : null;
 
@@ -388,6 +390,7 @@ export function App() {
       setTourRegionGlow(stage.regionGlow ?? null);
       setTourBrainForced(stage.id === 'brainCortex');
       setMicroView(stage.microView);
+      eustachianManualLockRef.current = false;
 
       if (stage.id === 'eustachian') {
         setPathology('blockedEustachian');
@@ -434,6 +437,7 @@ export function App() {
   );
 
   const handleToggleTour = () => {
+    eustachianManualLockRef.current = false;
     if (tourActive) {
       setTourActive(false);
       setTourPlaying(false);
@@ -469,7 +473,11 @@ export function App() {
         const reg = frac < 0.34 ? 'outer' : frac < 0.67 ? 'middle' : 'inner';
         setTourRegionGlow(reg);
       } else if (stage.id === 'eustachian') {
-        if (frac > 0.52) setEustachianMode('equalized');
+        if (!eustachianManualLockRef.current) {
+          const targetMode: EustachianPressureMode =
+            frac < 0.34 ? 'ascentOutward' : frac < 0.64 ? 'fluDescentInward' : 'equalized';
+          setEustachianMode((prev) => (prev === targetMode ? prev : targetMode));
+        }
       } else if (stage.id === 'cochleaCorti') {
         if (frac > 0.42) setMicroView('corti');
       } else if (stage.id === 'balance') {
@@ -1189,8 +1197,147 @@ export function App() {
                         : `Balance:${balanceAxis}`}
                     </span>
                   </button>
+
+                  <button
+                    data-eardrum-pressure-toggle="true"
+                    onClick={() => {
+                      if (pathology !== 'blockedEustachian') {
+                        setPathology('blockedEustachian');
+                        setEustachianMode('ascentOutward');
+                        setViewMode('cutaway');
+                        setMicroView('ear');
+                        sceneRef.current?.flyAlongSpline(
+                          [
+                            [
+                              sceneRef.current.camera.position.x,
+                              sceneRef.current.camera.position.y,
+                              sceneRef.current.camera.position.z,
+                            ],
+                            [0.14, 0.18, 1.56],
+                          ],
+                          [
+                            [
+                              sceneRef.current.controls.target.x,
+                              sceneRef.current.controls.target.y,
+                              sceneRef.current.controls.target.z,
+                            ],
+                            [0.24, -0.18, -0.14],
+                          ],
+                          0.75
+                        );
+                      } else if (eustachianMode === 'ascentOutward') {
+                        setEustachianMode('fluDescentInward');
+                      } else if (eustachianMode === 'fluDescentInward') {
+                        setEustachianMode('equalized');
+                      } else {
+                        setPathology('normal');
+                        setEustachianMode('ascentOutward');
+                      }
+                    }}
+                    title={lang === 'zh' ? '切換 3D 鼓膜外凸／內陷／氣壓平衡示範' : 'Cycle 3D Eardrum Bulge / Retract / Equalize Demo'}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '4px 8px',
+                      borderRadius: '5px',
+                      fontSize: '11px',
+                      fontWeight: pathology === 'blockedEustachian' ? 700 : 500,
+                      cursor: 'pointer',
+                      color: pathology === 'blockedEustachian' ? '#060a12' : '#cbd5e1',
+                      background:
+                        pathology === 'blockedEustachian'
+                          ? eustachianMode === 'ascentOutward'
+                            ? '#fb923c'
+                            : eustachianMode === 'fluDescentInward'
+                            ? '#60a5fa'
+                            : '#2dd4bf'
+                          : 'rgba(15, 23, 42, 0.65)',
+                      border: `1px solid ${
+                        pathology === 'blockedEustachian' ? 'rgba(251, 146, 60, 0.85)' : 'rgba(148, 163, 184, 0.22)'
+                      }`,
+                    }}
+                  >
+                    <Gauge size={12} />
+                    <span>
+                      {pathology !== 'blockedEustachian'
+                        ? lang === 'zh'
+                          ? '鼓膜氣壓'
+                          : 'Eardrum P'
+                        : lang === 'zh'
+                        ? `氣壓:${eustachianMode === 'ascentOutward' ? '外凸' : eustachianMode === 'fluDescentInward' ? '內陷' : '平衡'}`
+                        : `Drum:${eustachianMode === 'ascentOutward' ? 'Bulge' : eustachianMode === 'fluDescentInward' ? 'Retract' : 'Equal'}`}
+                    </span>
+                  </button>
                 </div>
               </div>
+
+              {!tourActive && pathology === 'blockedEustachian' && (
+                <div
+                  data-eardrum-quick-bar="true"
+                  className="glass-panel"
+                  style={{
+                    position: 'absolute',
+                    top: isCompactScreen ? '42px' : '12px',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    zIndex: 25,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    flexWrap: 'wrap',
+                    padding: '5px 8px',
+                    borderRadius: '8px',
+                    background: 'rgba(6, 12, 24, 0.86)',
+                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                  }}
+                >
+                  {(
+                    [
+                      { id: 'ascentOutward' as const, zh: '外凸', en: 'Bulge Out', color: '#fb923c' },
+                      { id: 'fluDescentInward' as const, zh: '內陷', en: 'Retract In', color: '#60a5fa' },
+                      { id: 'equalized' as const, zh: '吞嚥平衡', en: 'Equalize', color: '#2dd4bf' },
+                    ] as const
+                  ).map((opt) => {
+                    const sel = eustachianMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        onClick={() => setEustachianMode(opt.id)}
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: '4px',
+                          fontSize: '10.5px',
+                          fontWeight: sel ? 700 : 500,
+                          cursor: 'pointer',
+                          color: sel ? '#060a12' : '#e2e8f0',
+                          background: sel ? opt.color : 'rgba(15, 23, 42, 0.78)',
+                          border: `1px solid ${sel ? opt.color : `${opt.color}66`}`,
+                        }}
+                      >
+                        {opt[lang]}
+                      </button>
+                    );
+                  })}
+                  <button
+                    onClick={() => {
+                      setPathology('normal');
+                      setEustachianMode('ascentOutward');
+                    }}
+                    style={{
+                      padding: '3px 7px',
+                      borderRadius: '4px',
+                      fontSize: '10.5px',
+                      cursor: 'pointer',
+                      color: '#94a3b8',
+                      background: 'rgba(15, 23, 42, 0.75)',
+                      border: '1px solid rgba(148, 163, 184, 0.25)',
+                    }}
+                  >
+                    {lang === 'zh' ? '退出' : 'Exit'}
+                  </button>
+                </div>
+              )}
 
               {tourActive && (
                 <GuidedTourOverlay
@@ -1199,7 +1346,12 @@ export function App() {
                   playing={tourPlaying}
                   stageProgress={tourStageProgress}
                   voiceEnabled={tourVoice}
+                  eustachianMode={eustachianMode}
                   compact={isCompactScreen}
+                  onChangeEustachianMode={(m) => {
+                    eustachianManualLockRef.current = true;
+                    setEustachianMode(m);
+                  }}
                   onTogglePlay={() => {
                     const nextPlaying = !tourPlaying;
                     setTourPlaying(nextPlaying);

@@ -937,6 +937,11 @@ export class MiddleEarDynamicsModule {
   private tubeFlowBeads: THREE.InstancedMesh | null = null;
   private isthmusRing: THREE.Mesh | null = null;
   private tubeCurve: THREE.CatmullRomCurve3 | null = null;
+  private outerPressureArrow: THREE.Group | null = null;
+  private middlePressureArrow: THREE.Group | null = null;
+  private outerArrowBasePos = new THREE.Vector3();
+  private middleArrowBasePos = new THREE.Vector3();
+  private drumNormalIn = new THREE.Vector3(0.861, 0.509, 0.0).normalize();
 
   private outerAnchor = new THREE.Vector3(-0.08, -0.04, -0.14);
   private middleAnchor = new THREE.Vector3(0.32, 0.04, -0.14);
@@ -944,8 +949,32 @@ export class MiddleEarDynamicsModule {
   private middleOffsets: THREE.Vector3[] = [];
   private tmpObj = new THREE.Object3D();
   private colHigh = new THREE.Color(0xfb923c);
-  private colLow = new THREE.Color(0x38bdf8);
-  private colEq = new THREE.Color(0x5eead4);
+  private colRetract = new THREE.Color(0x38bdf8);
+  private colLow = new THREE.Color(0x64748b);
+  private colEq = new THREE.Color(0x2dd4bf);
+
+  private makePressureArrow(hex: number, length = 0.20, radius = 0.015): THREE.Group {
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({
+      color: hex,
+      emissive: hex,
+      emissiveIntensity: 0.85,
+      roughness: 0.24,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.94,
+    });
+    const shaftLen = length * 0.64;
+    const headLen = length * 0.36;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.68, radius * 0.68, shaftLen, 12), mat);
+    shaft.position.y = shaftLen * 0.5;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(radius * 1.95, headLen, 14), mat);
+    head.position.y = shaftLen + headLen * 0.5;
+    grp.add(shaft, head);
+    grp.userData.arrowMat = mat;
+    grp.renderOrder = 12;
+    return grp;
+  }
 
   public build(
     malleusBox: THREE.Box3 | null,
@@ -1049,6 +1078,30 @@ export class MiddleEarDynamicsModule {
     this.isthmusRing.renderOrder = 10;
 
     this.eustachianGroup.add(this.outerAirBeads, this.middleAirBeads, this.tubeFlowBeads, this.isthmusRing);
+
+    // Dual-side 3D pressure differential arrows flanking Eardrum along true oblique membrane normal
+    const dc = eardrumBox ? eardrumBox.getCenter(new THREE.Vector3()) : new THREE.Vector3(0.12, -0.05, -0.12);
+    this.outerArrowBasePos
+      .copy(dc)
+      .addScaledVector(this.drumNormalIn, -0.34)
+      .add(new THREE.Vector3(0.0, -0.01, 0.06));
+    this.middleArrowBasePos
+      .copy(dc)
+      .addScaledVector(this.drumNormalIn, 0.30)
+      .add(new THREE.Vector3(0.0, -0.03, 0.06));
+
+    this.outerPressureArrow = this.makePressureArrow(0x38bdf8, 0.20, 0.015);
+    this.outerPressureArrow.position.copy(this.outerArrowBasePos);
+    this.outerPressureArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), this.drumNormalIn);
+
+    this.middlePressureArrow = this.makePressureArrow(0xf97316, 0.20, 0.015);
+    this.middlePressureArrow.position.copy(this.middleArrowBasePos);
+    this.middlePressureArrow.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      this.drumNormalIn.clone().negate()
+    );
+
+    this.eustachianGroup.add(this.outerPressureArrow, this.middlePressureArrow);
     this.eustachianGroup.visible = false;
     markNoAO(this.eustachianGroup);
   }
@@ -1057,8 +1110,41 @@ export class MiddleEarDynamicsModule {
     if (!this.eustachianGroup.visible) return;
     const t = motionEnabled ? simTime : 0;
 
-    const outerCol = mode === 'ascentOutward' ? this.colLow : mode === 'fluDescentInward' ? this.colHigh : this.colEq;
+    const outerCol = mode === 'ascentOutward' ? this.colLow : mode === 'fluDescentInward' ? this.colRetract : this.colEq;
     const midCol = mode === 'ascentOutward' ? this.colHigh : mode === 'fluDescentInward' ? this.colLow : this.colEq;
+
+    const pulse = motionEnabled ? Math.sin(t * 2.4) * 0.09 : 0;
+    const setArrowState = (
+      arrow: THREE.Group | null,
+      basePos: THREE.Vector3,
+      dir: THREE.Vector3,
+      hex: number,
+      girth: number,
+      lengthScale: number,
+      opacity: number,
+      nudge: number
+    ) => {
+      if (!arrow) return;
+      const mat = arrow.userData.arrowMat as THREE.MeshStandardMaterial | undefined;
+      if (mat) {
+        mat.color.setHex(hex);
+        mat.emissive.setHex(hex);
+        mat.opacity = opacity;
+      }
+      arrow.scale.set(girth, lengthScale, girth);
+      arrow.position.copy(basePos).addScaledVector(dir, nudge);
+    };
+
+    if (mode === 'ascentOutward') {
+      setArrowState(this.middlePressureArrow, this.middleArrowBasePos, this.drumNormalIn, 0xf97316, 1.18, 1.48 + pulse, 0.96, -0.02 * (0.5 + pulse));
+      setArrowState(this.outerPressureArrow, this.outerArrowBasePos, this.drumNormalIn, 0x64748b, 0.74, 0.56, 0.62, 0);
+    } else if (mode === 'fluDescentInward') {
+      setArrowState(this.outerPressureArrow, this.outerArrowBasePos, this.drumNormalIn, 0x38bdf8, 1.18, 1.48 + pulse, 0.96, 0.02 * (0.5 + pulse));
+      setArrowState(this.middlePressureArrow, this.middleArrowBasePos, this.drumNormalIn, 0x64748b, 0.74, 0.56, 0.62, 0);
+    } else {
+      setArrowState(this.outerPressureArrow, this.outerArrowBasePos, this.drumNormalIn, 0x2dd4bf, 0.95, 0.92, 0.88, 0);
+      setArrowState(this.middlePressureArrow, this.middleArrowBasePos, this.drumNormalIn, 0x2dd4bf, 0.95, 0.92, 0.88, 0);
+    }
 
     const updateChamber = (mesh: THREE.InstancedMesh | null, anchor: THREE.Vector3, offsets: THREE.Vector3[], col: THREE.Color, highP: boolean) => {
       if (!mesh) return;
