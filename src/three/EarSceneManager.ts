@@ -1390,7 +1390,8 @@ export class EarSceneManager {
     this.scene.add(this.brainCortex.group);
 
     const eustBox = getWorldBox('Eustachian_Tube');
-    this.middleEarDynamics.build(malleusBox, incusBox, drumBox, eustBox);
+    const eustMesh = this.parts.get('Eustachian_Tube')?.mesh ?? null;
+    this.middleEarDynamics.build(malleusBox, incusBox, drumBox, eustBox, eustMesh);
     this.scene.add(this.middleEarDynamics.ligamentGroup);
     this.scene.add(this.middleEarDynamics.eustachianGroup);
   }

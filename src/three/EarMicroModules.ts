@@ -1159,12 +1159,18 @@ export class MiddleEarDynamicsModule {
   private middleAirBeads: THREE.InstancedMesh | null = null;
   private tubeFlowBeads: THREE.InstancedMesh | null = null;
   private isthmusRing: THREE.Mesh | null = null;
+  private isthmusPinchMesh: THREE.Mesh | null = null;
+  private tubeFlowArrows: THREE.Group[] = [];
   private tubeCurve: THREE.CatmullRomCurve3 | null = null;
   private outerPressureArrow: THREE.Group | null = null;
   private middlePressureArrow: THREE.Group | null = null;
   private outerArrowBasePos = new THREE.Vector3();
   private middleArrowBasePos = new THREE.Vector3();
   private drumNormalIn = new THREE.Vector3(0.861, 0.509, 0.0).normalize();
+  private tmpTan = new THREE.Vector3();
+  private tmpAxisY = new THREE.Vector3(0, 1, 0);
+  private tmpNBack = new THREE.Vector3();
+  private tmpNLat = new THREE.Vector3();
 
   private outerAnchor = new THREE.Vector3(-0.08, -0.04, -0.14);
   private middleAnchor = new THREE.Vector3(0.32, 0.04, -0.14);
@@ -1203,7 +1209,8 @@ export class MiddleEarDynamicsModule {
     malleusBox: THREE.Box3 | null,
     incusBox: THREE.Box3 | null,
     eardrumBox: THREE.Box3 | null,
-    eustBox: THREE.Box3 | null
+    eustBox: THREE.Box3 | null,
+    eustMesh: THREE.Mesh | null = null
   ): void {
     // A. Organic Translucent Fibrous Suspensory Ligaments seated inside ossicles & temporal roof
     const addStrand = (pA: THREE.Vector3, pB: THREE.Vector3, radius: number) => {
@@ -1273,17 +1280,64 @@ export class MiddleEarDynamicsModule {
     this.middleAirBeads.renderOrder = 8;
     this.tubeFlowBeads.renderOrder = 9;
 
-    const eStart = eustBox
-      ? new THREE.Vector3(eustBox.min.x + 0.06, eustBox.max.y - 0.04, (eustBox.min.z + eustBox.max.z) * 0.5)
-      : new THREE.Vector3(0.24, -0.25, -0.22);
-    const eEnd = eustBox
-      ? new THREE.Vector3(eustBox.max.x - 0.06, eustBox.min.y + 0.04, (eustBox.min.z + eustBox.max.z) * 0.5)
-      : new THREE.Vector3(1.30, -1.38, -0.22);
-    const eMid = eStart.clone().lerp(eEnd, 0.48);
-    this.tubeCurve = new THREE.CatmullRomCurve3([eStart, eMid, eEnd]);
+    const tubePts: THREE.Vector3[] = [];
+    if (eustMesh) {
+      eustMesh.updateMatrixWorld(true);
+      const posAttr = eustMesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const v = new THREE.Vector3();
+      const worldPts: THREE.Vector3[] = [];
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (let i = 0; i < posAttr.count; i++) {
+        v.fromBufferAttribute(posAttr, i).applyMatrix4(eustMesh.matrixWorld);
+        worldPts.push(v.clone());
+        if (v.x < minX) minX = v.x;
+        if (v.x > maxX) maxX = v.x;
+      }
+      const spanX = Math.max(maxX - minX, 0.1);
+      for (const frac of [0.06, 0.18, 0.32, 0.48, 0.66, 0.82]) {
+        const tx = minX + spanX * frac;
+        let sMinY = Infinity;
+        let sMaxY = -Infinity;
+        let sMaxZ = -Infinity;
+        let hit = 0;
+        for (const wp of worldPts) {
+          if (Math.abs(wp.x - tx) <= 0.028) {
+            hit++;
+            if (wp.y < sMinY) sMinY = wp.y;
+            if (wp.y > sMaxY) sMaxY = wp.y;
+            if (wp.z > sMaxZ) sMaxZ = wp.z;
+          }
+        }
+        if (hit > 0) {
+          tubePts.push(new THREE.Vector3(tx, (sMinY + sMaxY) * 0.5, sMaxZ));
+        }
+      }
+    }
 
-    // Half-arc collar hugging posterior trough in cutaway so it never floats into empty space
-    const ringGeo = new THREE.TorusGeometry(0.072, 0.011, 10, 20, Math.PI);
+    if (tubePts.length >= 3) {
+      this.tubeCurve = new THREE.CatmullRomCurve3(tubePts);
+    } else {
+      const eStart = eustBox
+        ? new THREE.Vector3(eustBox.min.x + 0.06, eustBox.max.y - 0.06, eustBox.max.z - 0.01)
+        : new THREE.Vector3(0.36, -0.35, -0.19);
+      const eEnd = eustBox
+        ? new THREE.Vector3(eustBox.max.x - 0.12, eustBox.min.y + 0.12, eustBox.max.z - 0.01)
+        : new THREE.Vector3(1.18, -1.24, -0.19);
+      const eMid = eStart.clone().lerp(eEnd, 0.48);
+      this.tubeCurve = new THREE.CatmullRomCurve3([eStart, eMid, eEnd]);
+    }
+
+    // Orthonormal trough frame at isthmus (u = 0.25): X = nLat, Y = nBack (-Z trough), Z = isthTan
+    const isthPt = this.tubeCurve.getPoint(0.25);
+    const isthTan = this.tubeCurve.getTangent(0.25).normalize();
+    const isthNBack = new THREE.Vector3(0, 0, -1).addScaledVector(isthTan, isthTan.z).normalize();
+    const isthNLat = new THREE.Vector3().crossVectors(isthNBack, isthTan).normalize();
+    const isthMat4 = new THREE.Matrix4().makeBasis(isthNLat, isthNBack, isthTan);
+    const isthQuat = new THREE.Quaternion().setFromRotationMatrix(isthMat4);
+
+    // Strictly inner-lumen half-arch collar (outer R <= 0.039 < real r_lumen 0.042, zero wall protrusion)
+    const ringGeo = new THREE.TorusGeometry(0.034, 0.0045, 12, 24, Math.PI);
     const ringMat = new THREE.MeshStandardMaterial({
       color: 0xef4444,
       emissive: 0xef4444,
@@ -1293,14 +1347,54 @@ export class MiddleEarDynamicsModule {
       opacity: 0.90,
     });
     this.isthmusRing = new THREE.Mesh(ringGeo, ringMat);
-    const isthPt = this.tubeCurve.getPoint(0.28);
-    const isthTan = this.tubeCurve.getTangent(0.28).normalize();
     this.isthmusRing.position.copy(isthPt);
-    this.isthmusRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), isthTan);
-    this.isthmusRing.rotateZ(Math.PI * 0.5);
+    this.isthmusRing.quaternion.copy(isthQuat);
     this.isthmusRing.renderOrder = 10;
 
-    this.eustachianGroup.add(this.outerAirBeads, this.middleAirBeads, this.tubeFlowBeads, this.isthmusRing);
+    // Inner-lumen translucent mucosal constriction valve (uses identical X/Y/Z axes as TorusGeometry)
+    const valveShape = new THREE.Shape();
+    valveShape.moveTo(-0.032, 0);
+    valveShape.absarc(0, 0, 0.032, Math.PI, 0, true);
+    valveShape.closePath();
+    const valveGeo = new THREE.ExtrudeGeometry(valveShape, {
+      depth: 0.012,
+      bevelEnabled: true,
+      bevelThickness: 0.0025,
+      bevelSize: 0.002,
+      bevelSegments: 2,
+    });
+    valveGeo.translate(0, 0, -0.006);
+    const valveMat = new THREE.MeshPhysicalMaterial({
+      color: 0xef4444,
+      emissive: 0xdc2626,
+      emissiveIntensity: 0.72,
+      roughness: 0.34,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    this.isthmusPinchMesh = new THREE.Mesh(valveGeo, valveMat);
+    this.isthmusPinchMesh.position.copy(isthPt);
+    this.isthmusPinchMesh.quaternion.copy(isthQuat);
+    this.isthmusPinchMesh.renderOrder = 10;
+
+    // 3 sleek teal airflow arrows gliding strictly inside the open lumen when equalized
+    this.tubeFlowArrows = [];
+    for (let i = 0; i < 3; i++) {
+      const arrow = this.makePressureArrow(0x2dd4bf, 0.078, 0.0065);
+      arrow.renderOrder = 11;
+      arrow.visible = false;
+      this.tubeFlowArrows.push(arrow);
+    }
+
+    this.eustachianGroup.add(
+      this.outerAirBeads,
+      this.middleAirBeads,
+      this.tubeFlowBeads,
+      this.isthmusRing,
+      this.isthmusPinchMesh,
+      ...this.tubeFlowArrows
+    );
 
     // Dual-side 3D pressure differential arrows flanking Eardrum along true oblique membrane normal
     const dc = eardrumBox ? eardrumBox.getCenter(new THREE.Vector3()) : new THREE.Vector3(0.12, -0.05, -0.12);
@@ -1395,30 +1489,36 @@ export class MiddleEarDynamicsModule {
 
     if (this.tubeFlowBeads && this.tubeCurve) {
       const flowMat = this.tubeFlowBeads.material as THREE.MeshStandardMaterial;
+      const sampleInLumen = (u: number, ang: number, phaseShift: number, outPos: THREE.Vector3) => {
+        this.tubeCurve!.getPoint(u, outPos);
+        this.tubeCurve!.getTangent(u, this.tmpTan).normalize();
+        this.tmpNBack.set(0, 0, -1).addScaledVector(this.tmpTan, this.tmpTan.z).normalize();
+        this.tmpNLat.crossVectors(this.tmpNBack, this.tmpTan).normalize();
+        const backDepth = 0.018 + 0.006 * Math.cos(ang + phaseShift);
+        const latShift = 0.011 * Math.sin(ang + phaseShift);
+        outPos.addScaledVector(this.tmpNBack, backDepth).addScaledVector(this.tmpNLat, latShift);
+      };
+
       if (mode === 'equalized') {
         flowMat.color.copy(this.colEq);
         flowMat.emissive.copy(this.colEq);
         flowMat.opacity = 0.94;
         for (let i = 0; i < 24; i++) {
-          const p = ((t * 0.28) + i / 24) % 1.0;
-          this.tubeCurve.getPoint(p, this.tmpObj.position);
-          const ang = i * 1.8;
-          this.tmpObj.position.y += Math.sin(ang + t) * 0.018;
-          this.tmpObj.position.z += Math.cos(ang + t) * 0.018;
-          this.tmpObj.scale.setScalar(Math.sin(p * Math.PI) * 1.05);
+          const p = ((t * 0.26) + i / 24) % 1.0;
+          sampleInLumen(p, i * 1.8, t, this.tmpObj.position);
+          this.tmpObj.scale.setScalar(Math.sin(p * Math.PI) * 0.92);
           this.tmpObj.updateMatrix();
           this.tubeFlowBeads.setMatrixAt(i, this.tmpObj.matrix);
         }
       } else {
         flowMat.color.setHex(0xfbbf24);
         flowMat.emissive.setHex(0xfbbf24);
-        flowMat.opacity = 0.85;
+        flowMat.opacity = 0.88;
         for (let i = 0; i < 24; i++) {
-          const uBase = (i / 24) * 0.24;
-          const u = uBase + 0.025 * Math.sin(t * 1.8 + i);
-          this.tubeCurve.getPoint(THREE.MathUtils.clamp(u, 0.02, 0.26), this.tmpObj.position);
-          this.tmpObj.position.y += Math.sin(i * 2.1) * 0.018;
-          this.tmpObj.scale.setScalar(0.82);
+          const uBase = 0.02 + (i / 24) * 0.18;
+          const u = THREE.MathUtils.clamp(uBase + 0.018 * Math.sin(t * 1.8 + i), 0.02, 0.21);
+          sampleInLumen(u, i * 2.1, t * 0.6, this.tmpObj.position);
+          this.tmpObj.scale.setScalar(0.76);
           this.tmpObj.updateMatrix();
           this.tubeFlowBeads.setMatrixAt(i, this.tmpObj.matrix);
         }
@@ -1431,13 +1531,43 @@ export class MiddleEarDynamicsModule {
       if (mode === 'equalized') {
         rMat.color.setHex(0x2dd4bf);
         rMat.emissive.setHex(0x2dd4bf);
-        rMat.opacity = 0.65;
-        this.isthmusRing.scale.setScalar(1.36 + 0.12 * Math.sin(t * 2.0));
+        rMat.opacity = 0.45;
+        this.isthmusRing.scale.setScalar(0.98);
       } else {
         rMat.color.setHex(0xef4444);
         rMat.emissive.setHex(0xef4444);
-        rMat.opacity = 0.85 + 0.15 * Math.sin(t * 3.0);
-        this.isthmusRing.scale.setScalar(0.84);
+        rMat.opacity = 0.88 + 0.12 * Math.sin(t * 3.0);
+        this.isthmusRing.scale.setScalar(0.94);
+      }
+    }
+
+    if (this.isthmusPinchMesh) {
+      if (mode === 'equalized') {
+        this.isthmusPinchMesh.visible = false;
+      } else {
+        this.isthmusPinchMesh.visible = true;
+        const pScale = 0.94 + 0.04 * Math.sin(t * 3.0);
+        this.isthmusPinchMesh.scale.set(pScale, pScale, 1.0);
+      }
+    }
+
+    if (this.tubeCurve && this.tubeFlowArrows.length > 0) {
+      for (let i = 0; i < this.tubeFlowArrows.length; i++) {
+        const arrow = this.tubeFlowArrows[i];
+        if (mode !== 'equalized') {
+          arrow.visible = false;
+          continue;
+        }
+        arrow.visible = true;
+        const phase = ((motionEnabled ? t * 0.24 : 0.12) + i / this.tubeFlowArrows.length) % 1.0;
+        const p = 0.14 + phase * 0.54;
+        this.tubeCurve.getPoint(p, arrow.position);
+        this.tubeCurve.getTangent(p, this.tmpTan).normalize();
+        this.tmpNBack.set(0, 0, -1).addScaledVector(this.tmpTan, this.tmpTan.z).normalize();
+        arrow.position.addScaledVector(this.tmpNBack, 0.017);
+        arrow.quaternion.setFromUnitVectors(this.tmpAxisY, this.tmpTan);
+        const sAmp = 0.78 + 0.32 * Math.sin(p * Math.PI);
+        arrow.scale.setScalar(sAmp);
       }
     }
   }
