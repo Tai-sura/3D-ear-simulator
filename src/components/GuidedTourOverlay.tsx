@@ -1,5 +1,16 @@
-import React from 'react';
-import { ChevronLeft, ChevronRight, Pause, Play, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  GripHorizontal,
+  Pause,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import type { Language } from '../data/earAnatomy';
 import { GUIDED_TOUR_STAGES, type TourStage } from '../data/guidedTourData';
 
@@ -63,21 +74,138 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
   const stage: TourStage = GUIDED_TOUR_STAGES[Math.min(stageIndex, GUIDED_TOUR_STAGES.length - 1)];
   const totalPct = ((stageIndex + Math.max(0, Math.min(1, stageProgress))) / GUIDED_TOUR_STAGES.length) * 100;
 
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  } | null>(null);
+
+  const getClampBounds = useCallback((currentOffset: { x: number; y: number }) => {
+    const el = panelRef.current;
+    if (!el) {
+      return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+    }
+    const parent = el.offsetParent as HTMLElement | null;
+    const elRect = el.getBoundingClientRect();
+    const parentRect = parent
+      ? parent.getBoundingClientRect()
+      : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+
+    const baseLeft = elRect.left - currentOffset.x;
+    const baseTop = elRect.top - currentOffset.y;
+    const margin = 8;
+
+    const rawMinX = parentRect.left + margin - baseLeft;
+    const rawMaxX = parentRect.right - margin - (baseLeft + elRect.width);
+    const rawMinY = parentRect.top + margin - baseTop;
+    const rawMaxY = parentRect.bottom - margin - (baseTop + elRect.height);
+
+    const minX = rawMinX > rawMaxX ? (rawMinX + rawMaxX) / 2 : rawMinX;
+    const maxX = rawMinX > rawMaxX ? (rawMinX + rawMaxX) / 2 : rawMaxX;
+    const minY = rawMinY > rawMaxY ? (rawMinY + rawMaxY) / 2 : rawMinY;
+    const maxY = rawMinY > rawMaxY ? (rawMinY + rawMaxY) / 2 : rawMaxY;
+
+    return { minX, maxX, minY, maxY };
+  }, []);
+
+  useEffect(() => {
+    const clampToViewport = () => {
+      setOffset((prev) => {
+        if (prev.x === 0 && prev.y === 0) return prev;
+        const b = getClampBounds(prev);
+        const nx = Math.min(b.maxX, Math.max(b.minX, prev.x));
+        const ny = Math.min(b.maxY, Math.max(b.minY, prev.y));
+        if (Math.abs(nx - prev.x) < 0.5 && Math.abs(ny - prev.y) < 0.5) return prev;
+        return { x: nx, y: ny };
+      });
+    };
+    clampToViewport();
+    window.addEventListener('resize', clampToViewport);
+    return () => window.removeEventListener('resize', clampToViewport);
+  }, [compact, getClampBounds]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+
+    e.preventDefault();
+    const bounds = getClampBounds(offset);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: offset.x,
+      origY: offset.y,
+      ...bounds,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable in synthetic events
+    }
+    setDragging(true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const nx = Math.min(d.maxX, Math.max(d.minX, d.origX + (e.clientX - d.startX)));
+    const ny = Math.min(d.maxY, Math.max(d.minY, d.origY + (e.clientY - d.startY)));
+    setOffset({ x: nx, y: ny });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (!dragRef.current || dragRef.current.pointerId !== e.pointerId) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+    dragRef.current = null;
+    setDragging(false);
+  };
+
+  const isMoved = Math.abs(offset.x) > 1 || Math.abs(offset.y) > 1;
+
   return (
     <div
+      ref={panelRef}
+      data-tour-overlay="true"
       className="glass-panel"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onWheel={(e) => e.stopPropagation()}
       style={{
         position: 'absolute',
         left: '50%',
-        transform: 'translateX(-50%)',
+        transform: `translate(calc(-50% + ${offset.x}px), ${offset.y}px)`,
         ...(compact ? { top: '10px' } : { bottom: '82px' }),
         width: compact ? 'calc(100% - 20px)' : 'min(740px, calc(100% - 350px))',
         zIndex: 28,
         borderRadius: '10px',
         padding: compact ? '9px 11px' : '11px 14px',
         background: 'rgba(6, 12, 24, 0.88)',
-        border: '1px solid rgba(56, 189, 248, 0.42)',
-        boxShadow: '0 10px 30px rgba(0, 0, 0, 0.55)',
+        border: dragging ? '1px solid rgba(56, 189, 248, 0.78)' : '1px solid rgba(56, 189, 248, 0.42)',
+        boxShadow: dragging ? '0 14px 36px rgba(0, 0, 0, 0.68)' : '0 10px 30px rgba(0, 0, 0, 0.55)',
+        cursor: dragging ? 'grabbing' : 'grab',
+        touchAction: 'none',
+        userSelect: dragging ? 'none' : 'auto',
       }}
     >
       {/* Top Progress Bar */}
@@ -112,6 +240,27 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+          <span
+            data-tour-drag-handle="true"
+            title={lang === 'zh' ? '按住拖拉移動位置（雙擊重設）' : 'Drag to move (double-click to reset)'}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              setOffset({ x: 0, y: 0 });
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '2px 4px',
+              borderRadius: '4px',
+              color: dragging ? '#38bdf8' : '#64748b',
+              background: dragging ? 'rgba(56, 189, 248, 0.16)' : 'rgba(15, 23, 42, 0.55)',
+              border: `1px solid ${dragging ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.2)'}`,
+              cursor: dragging ? 'grabbing' : 'grab',
+            }}
+          >
+            <GripHorizontal size={14} />
+          </span>
           <span
             className="mono"
             style={{
@@ -209,6 +358,26 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
             {voiceEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
             <span>{lang === 'zh' ? '粵語旁白' : 'Voice'}</span>
           </button>
+
+          {isMoved && (
+            <button
+              data-tour-reset-pos="true"
+              onClick={() => setOffset({ x: 0, y: 0 })}
+              title={lang === 'zh' ? '重設導覽視窗位置' : 'Reset tour panel position'}
+              style={{
+                padding: '4px 6px',
+                borderRadius: '5px',
+                cursor: 'pointer',
+                background: 'rgba(15, 23, 42, 0.75)',
+                border: '1px solid rgba(56, 189, 248, 0.35)',
+                color: '#38bdf8',
+                display: 'flex',
+                alignItems: 'center',
+              }}
+            >
+              <RotateCcw size={12} />
+            </button>
+          )}
 
           <button
             onClick={onClose}
