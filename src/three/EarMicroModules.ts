@@ -288,15 +288,18 @@ export class BalanceFluidModule {
   private specs: CanalArchSpec[] = [];
   private canalAnchors = new Map<string, THREE.Vector3>();
   private vestBeams: THREE.InstancedMesh | null = null;
+  private vestCurve: THREE.CatmullRomCurve3 | null = null;
   private vestStart = new THREE.Vector3(0.64, 0.16, 0.04);
   private vestEnd = new THREE.Vector3(1.54, 0.16, 0.04);
   private tmpObj = new THREE.Object3D();
+  private tmpVec = new THREE.Vector3();
   private beadCount = 16;
   private vestCount = 14;
 
   public build(
     canalMeshes: Partial<Record<Exclude<BalanceAxis, 'none'>, THREE.Mesh>>,
-    vestNerveMesh?: THREE.Mesh | null
+    vestNerveMesh?: THREE.Mesh | null,
+    vestCurve?: THREE.CatmullRomCurve3 | null
   ): void {
     const colorMap: Record<Exclude<BalanceAxis, 'none'>, number> = {
       pitch: 0x38bdf8,
@@ -349,6 +352,7 @@ export class BalanceFluidModule {
       });
     });
 
+    this.vestCurve = vestCurve ?? null;
     if (vestNerveMesh) {
       const vb = new THREE.Box3().setFromObject(vestNerveMesh);
       const vc = vb.getCenter(new THREE.Vector3());
@@ -356,14 +360,15 @@ export class BalanceFluidModule {
       this.vestEnd.set(vb.max.x - 0.04, vc.y, vc.z);
     }
 
-    const vGeo = new THREE.SphereGeometry(0.025, 10, 10);
+    const vGeo = new THREE.SphereGeometry(0.011, 10, 8);
+    vGeo.scale(2.0, 0.72, 0.72);
     const vMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x38bdf8,
-      emissiveIntensity: 1.4,
-      roughness: 0.2,
+      emissiveIntensity: 1.25,
+      roughness: 0.22,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.94,
     });
     this.vestBeams = new THREE.InstancedMesh(vGeo, vMat, this.vestCount);
     this.vestBeams.renderOrder = 10;
@@ -415,12 +420,17 @@ export class BalanceFluidModule {
         for (let i = 0; i < this.vestCount; i++) {
           const fiber = (i % 3) - 1;
           const phase = ((motionEnabled ? simTime * 0.56 : 0.25) + i / this.vestCount) % 1.0;
+          if (this.vestCurve) {
+            this.vestCurve.getPoint(phase, this.tmpVec);
+          } else {
+            this.tmpVec.lerpVectors(this.vestStart, this.vestEnd, phase);
+          }
           this.tmpObj.position.set(
-            THREE.MathUtils.lerp(this.vestStart.x, this.vestEnd.x, phase),
-            this.vestStart.y + fiber * 0.022,
-            this.vestStart.z + fiber * 0.014
+            this.tmpVec.x,
+            this.tmpVec.y + fiber * 0.010,
+            this.tmpVec.z + 0.026 + fiber * 0.006
           );
-          this.tmpObj.scale.setScalar(0.85 + 0.6 * Math.sin(phase * Math.PI));
+          this.tmpObj.scale.setScalar(0.75 + 0.35 * Math.sin(phase * Math.PI));
           this.tmpObj.updateMatrix();
           this.vestBeams.setMatrixAt(i, this.tmpObj.matrix);
         }

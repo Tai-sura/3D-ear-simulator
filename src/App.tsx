@@ -237,8 +237,29 @@ export function App() {
     setAudioEnabled(next);
   };
 
+  const stopTourVoice = useCallback(() => {
+    if (tourAudioRef.current) {
+      tourAudioRef.current.pause();
+      tourAudioRef.current.currentTime = 0;
+      tourAudioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
   const handleTabChange = (nextTab: AppTabId) => {
     if (startup.tabLocked) return;
+    if (tourActive) {
+      stopTourVoice();
+      setTourActive(false);
+      setTourPlaying(false);
+      setTourRegionGlow(null);
+      setTourBrainForced(false);
+    }
+    if (nextTab !== 'anatomy' && nextTab !== 'transduction') {
+      setBalanceAxis('none');
+    }
     setActiveTab(nextTab);
     if (nextTab === 'anatomy') {
       setHighlightedParts([]);
@@ -356,17 +377,6 @@ export function App() {
     setTourRegionGlow(null);
     setTourBrainForced(false);
   };
-
-  const stopTourVoice = useCallback(() => {
-    if (tourAudioRef.current) {
-      tourAudioRef.current.pause();
-      tourAudioRef.current.currentTime = 0;
-      tourAudioRef.current = null;
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-  }, []);
 
   const playStageVoice = useCallback(
     (stage: (typeof GUIDED_TOUR_STAGES)[number], targetLang: Language) => {

@@ -301,7 +301,24 @@ export class EarSceneManager {
   private audNerveStartW = new THREE.Vector3(0.68, 0.08, 0.14);
   private audNerveEndW = new THREE.Vector3(1.52, 0.08, 0.14);
   private audNerveCurve: THREE.CatmullRomCurve3 | null = null;
+  private audNerveFrontCurve: THREE.CatmullRomCurve3 | null = null;
+  private audNerveSliceCenters: THREE.Vector3[] = [];
+  private audNerveSliceFrontZ: number[] = [];
+  private audNerveSliceHalfH: number[] = [];
+  private vestNerveCurve: THREE.CatmullRomCurve3 | null = null;
+  private cochleaLeadLine1: THREE.Mesh | null = null;
+  private cochleaLeadLine2: THREE.Mesh | null = null;
+  private cochleaLeadBuiltKey1 = '';
+  private cochleaLeadBuiltKey2 = '';
+  private cochleaPeakNode1: THREE.Group | null = null;
+  private cochleaPeakNode2: THREE.Group | null = null;
+  private cachedPathKey1 = '';
+  private cachedPath1: THREE.CatmullRomCurve3 | null = null;
+  private cachedPathKey2 = '';
+  private cachedPath2: THREE.CatmullRomCurve3 | null = null;
   private tmpPulsePt = new THREE.Vector3();
+  private tmpLookAhead = new THREE.Vector3();
+  private tmpNerveShift = new THREE.Vector3();
   private windowArrowsGroup = new THREE.Group();
   private ovalArrow: THREE.Group | null = null;
   private roundArrow: THREE.Group | null = null;
@@ -706,21 +723,78 @@ export class EarSceneManager {
   }
 
   private setupNeuralImpulses(): void {
-    const geo = new THREE.SphereGeometry(0.0115, 10, 8);
-    geo.scale(2.8, 0.65, 0.65);
-    for (let i = 0; i < 9; i++) {
+    const geo = new THREE.SphereGeometry(0.014, 12, 10);
+    geo.scale(0.76, 0.76, 2.35);
+    for (let i = 0; i < 16; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: i % 2 === 0 ? 0xfde047 : 0xc084fc,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
         depthWrite: false,
       });
       const orb = new THREE.Mesh(geo, mat);
-      orb.position.set(0.75 + i * 0.09, 0.08, 0.14);
+      orb.position.set(0.75 + i * 0.05, 0.08, 0.14);
+      orb.renderOrder = 10;
       orb.userData.noAO = true;
       this.neuralGroup.add(orb);
       this.neuralPulses.push(orb);
     }
+
+    const mkLeadTube = (hex: number) => {
+      const dummyCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.5, 0, 0),
+        new THREE.Vector3(1.5, 0, 0),
+      ]);
+      const tGeo = new THREE.TubeGeometry(dummyCurve, 20, 0.0048, 6, false);
+      const tMat = new THREE.MeshBasicMaterial({
+        color: hex,
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(tGeo, tMat);
+      mesh.renderOrder = 9;
+      mesh.visible = false;
+      mesh.userData.noAO = true;
+      return mesh;
+    };
+    this.cochleaLeadLine1 = mkLeadTube(0x38bdf8);
+    this.cochleaLeadLine2 = mkLeadTube(0xfbbf24);
+    this.neuralGroup.add(this.cochleaLeadLine1, this.cochleaLeadLine2);
+
+    const mkPeakNode = (hex: number) => {
+      const g = new THREE.Group();
+      const outer = new THREE.Mesh(
+        new THREE.SphereGeometry(0.028, 14, 14),
+        new THREE.MeshBasicMaterial({
+          color: hex,
+          transparent: true,
+          opacity: 0.78,
+          depthTest: false,
+          depthWrite: false,
+        })
+      );
+      const core = new THREE.Mesh(
+        new THREE.SphereGeometry(0.013, 12, 12),
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.98,
+          depthTest: false,
+          depthWrite: false,
+        })
+      );
+      outer.renderOrder = 12;
+      core.renderOrder = 13;
+      g.add(outer, core);
+      g.visible = false;
+      g.userData.noAO = true;
+      return g;
+    };
+    this.cochleaPeakNode1 = mkPeakNode(0x38bdf8);
+    this.cochleaPeakNode2 = mkPeakNode(0xfbbf24);
+    this.neuralGroup.add(this.cochleaPeakNode1, this.cochleaPeakNode2);
+
     this.neuralGroup.userData.noAO = true;
     this.neuralGroup.visible = this.motionEnabled && this.neuralVisible;
     this.scene.add(this.neuralGroup);
@@ -1270,7 +1344,12 @@ export class EarSceneManager {
         const next = profile[(b + 1) % nBins];
         return THREE.MathUtils.clamp(prev * 0.25 + curr * 0.5 + next * 0.25, 0.018, 0.092);
       });
-      return { center, profile: smoothed };
+      return {
+        center,
+        frontZ: slicePts.length > 0 ? sMaxZ : center.z + 0.06,
+        halfH: slicePts.length > 0 ? Math.max(0.02, (sMaxY - sMinY) * 0.5) : 0.055,
+        profile: smoothed,
+      };
     };
 
     const audNervePart = this.parts.get('Auditory_Nerve');
@@ -1281,10 +1360,24 @@ export class EarSceneManager {
       const audSlices = [0.08, 0.30, 0.55, 0.78, 0.985].map((f) => sampleNerveSlice(audNervePart.mesh, f));
       const audStart = audSlices[0];
       const audStump = audSlices[audSlices.length - 1];
-      const vestStump = vestNervePart ? sampleNerveSlice(vestNervePart.mesh, 0.985) : null;
+      const vestSlices = vestNervePart
+        ? [0.08, 0.30, 0.55, 0.78, 0.96].map((f) => sampleNerveSlice(vestNervePart.mesh, f))
+        : null;
+      const vestStump = vestSlices ? vestSlices[vestSlices.length - 1] : null;
+      this.vestNerveCurve = vestSlices
+        ? new THREE.CatmullRomCurve3(
+            vestSlices.map((s) => new THREE.Vector3(s.center.x, s.center.y, s.frontZ - 0.015))
+          )
+        : null;
+      this.audNerveSliceCenters = audSlices.map((s) => s.center.clone());
+      this.audNerveSliceFrontZ = audSlices.map((s) => s.frontZ);
+      this.audNerveSliceHalfH = audSlices.map((s) => s.halfH);
       this.audNerveStartW.copy(audStart.center);
       this.audNerveEndW.copy(audStump.center);
       this.audNerveCurve = new THREE.CatmullRomCurve3(audSlices.map((s) => s.center));
+      this.audNerveFrontCurve = new THREE.CatmullRomCurve3(
+        audSlices.map((s) => new THREE.Vector3(s.center.x, s.center.y, s.frontZ + 0.014))
+      );
       this.cortexNodeGroup.position.set(audStump.center.x + 0.05, audStump.center.y, audStump.center.z);
       nerveDock = {
         audProfile: audStump.profile,
@@ -1387,7 +1480,8 @@ export class EarSceneManager {
         yaw: this.parts.get('Lateral_Semicircular_Canal')?.mesh,
         roll: this.parts.get('Posterior_Semicircular_Canal')?.mesh,
       },
-      this.parts.get('Vestibular_Nerve')?.mesh
+      this.parts.get('Vestibular_Nerve')?.mesh,
+      this.vestNerveCurve
     );
     this.scene.add(this.balanceFluid.group);
     for (const cid of [
@@ -1756,7 +1850,7 @@ export class EarSceneManager {
       this.motionEnabled &&
       this.neuralVisible &&
       this.activeTab !== 'pressure' &&
-      this.balanceAxis === 'none' &&
+      (this.activeTab === 'cochlea' || this.balanceAxis === 'none') &&
       !brainShowing;
     this.cortexNodeGroup.visible =
       isEar &&
@@ -1784,6 +1878,7 @@ export class EarSceneManager {
       this.isolatedPart === null;
     this.balanceFluid.group.visible =
       isEar &&
+      this.activeTab !== 'cochlea' &&
       (this.viewMode !== 'exterior' || this.balanceAxis !== 'none') &&
       this.explodeAmount < 0.12;
     this.middleEarDynamics.ligamentGroup.visible =
@@ -2421,38 +2516,142 @@ export class EarSceneManager {
         }
       }
 
-      // Neural action-potential streaks along Auditory_Nerve + cortex terminal flash
+      // Neural action-potential streaks along Auditory_Nerve + cochlear tonotopic origin routing
       const nihlDrop = prof.highFreqLoss && this.frequencyHz > 2500 ? 0.16 : 1.0;
       const pulseStrength = prof.neuralRate * nihlDrop * Math.max(0.3, dbAmp);
       const audNervePart = this.parts.get('Auditory_Nerve');
       const nerveShiftX = audNervePart ? audNervePart.mesh.position.x - audNervePart.basePosition.x : 0;
       const nerveShiftY = audNervePart ? audNervePart.mesh.position.y - audNervePart.basePosition.y : 0;
       const nerveShiftZ = audNervePart ? audNervePart.mesh.position.z - audNervePart.basePosition.z : 0;
+      this.tmpNerveShift.set(nerveShiftX, nerveShiftY, nerveShiftZ);
+
       const dualActive = this.secondFrequencyHz !== null;
-      for (let i = 0; i < this.neuralPulses.length; i++) {
-        const orb = this.neuralPulses[i];
-        const fiberIdx = i % 3;
-        const phase = (this.simTime * (0.32 + 0.18 * pulseStrength) + i / this.neuralPulses.length) % 1.0;
-        if (this.audNerveCurve) {
-          this.audNerveCurve.getPoint(phase, this.tmpPulsePt);
-        } else {
-          this.tmpPulsePt.lerpVectors(this.audNerveStartW, this.audNerveEndW, phase);
+      const isCochleaTab =
+        this.activeTab === 'cochlea' &&
+        this.explodeAmount < 0.12 &&
+        this.spiralCurvePts.length >= 2 &&
+        this.audNerveSliceCenters.length >= 2;
+
+      if (isCochleaTab) {
+        const u1 = this.basilarUniforms.uPeakU.value;
+        const path1 = this.getCachedTonotopicPath(1, u1, this.tmpNerveShift);
+        const col1 = dualActive ? 0x38bdf8 : this.getTonotopicHex(u1);
+
+        if (this.cochleaLeadLine1 && path1) {
+          this.cochleaLeadLine1.visible = true;
+          if (this.cochleaLeadBuiltKey1 !== this.cachedPathKey1) {
+            this.cochleaLeadLine1.geometry.dispose();
+            this.cochleaLeadLine1.geometry = new THREE.TubeGeometry(path1, 36, 0.0048, 6, false);
+            this.cochleaLeadBuiltKey1 = this.cachedPathKey1;
+          }
+          (this.cochleaLeadLine1.material as THREE.MeshBasicMaterial).color.setHex(col1);
         }
-        const frontOffsetZ = THREE.MathUtils.lerp(0.056, 0.044, phase);
-        orb.position.set(
-          this.tmpPulsePt.x + nerveShiftX,
-          this.tmpPulsePt.y + (fiberIdx - 1) * 0.008 + nerveShiftY,
-          this.tmpPulsePt.z + frontOffsetZ + (fiberIdx - 1) * 0.006 + nerveShiftZ
-        );
-        const mat = orb.material as THREE.MeshBasicMaterial;
+        if (this.cochleaPeakNode1) {
+          if (this.sampleBasilarWorldAtU(u1, this.tmpPulsePt)) {
+            this.cochleaPeakNode1.visible = true;
+            this.cochleaPeakNode1.position.copy(this.tmpPulsePt);
+            this.cochleaPeakNode1.position.z += 0.028;
+            this.cochleaPeakNode1.scale.setScalar(0.88 + 0.25 * Math.sin(this.simTime * 3.0));
+            const outerMesh = this.cochleaPeakNode1.children[0] as THREE.Mesh | undefined;
+            if (outerMesh) (outerMesh.material as THREE.MeshBasicMaterial).color.setHex(col1);
+          } else {
+            this.cochleaPeakNode1.visible = false;
+          }
+        }
+
+        let path2: THREE.CatmullRomCurve3 | null = null;
         if (dualActive) {
-          mat.color.setHex(i % 2 === 0 ? 0x38bdf8 : 0xfbbf24);
+          const u2 = this.basilarUniforms.uPeakU2.value;
+          path2 = this.getCachedTonotopicPath(2, u2, this.tmpNerveShift);
+          if (this.cochleaLeadLine2 && path2) {
+            this.cochleaLeadLine2.visible = true;
+            if (this.cochleaLeadBuiltKey2 !== this.cachedPathKey2) {
+              this.cochleaLeadLine2.geometry.dispose();
+              this.cochleaLeadLine2.geometry = new THREE.TubeGeometry(path2, 36, 0.0048, 6, false);
+              this.cochleaLeadBuiltKey2 = this.cachedPathKey2;
+            }
+            (this.cochleaLeadLine2.material as THREE.MeshBasicMaterial).color.setHex(0xfbbf24);
+          }
+          if (this.cochleaPeakNode2) {
+            if (this.sampleBasilarWorldAtU(u2, this.tmpPulsePt)) {
+              this.cochleaPeakNode2.visible = true;
+              this.cochleaPeakNode2.position.copy(this.tmpPulsePt);
+              this.cochleaPeakNode2.position.z += 0.028;
+              this.cochleaPeakNode2.scale.setScalar(0.88 + 0.25 * Math.cos(this.simTime * 3.0));
+            } else {
+              this.cochleaPeakNode2.visible = false;
+            }
+          }
         } else {
-          mat.color.setHex(i % 2 === 0 ? 0xfde047 : 0xc084fc);
+          if (this.cochleaLeadLine2) this.cochleaLeadLine2.visible = false;
+          if (this.cochleaPeakNode2) this.cochleaPeakNode2.visible = false;
         }
-        const singleBoost =
-          this.singlePulseActive && this.singlePulseProgress >= 0.72 ? 1.4 : 1.0;
-        mat.opacity = Math.sin(phase * Math.PI) * Math.min(1.0, pulseStrength * singleBoost);
+
+        const nihlDrop1 = prof.highFreqLoss && this.frequencyHz > 2500 ? 0.16 : 1.0;
+        const nihlDrop2 = prof.highFreqLoss && (this.secondFrequencyHz ?? 0) > 2500 ? 0.16 : 1.0;
+
+        for (let i = 0; i < this.neuralPulses.length; i++) {
+          const orb = this.neuralPulses[i];
+          const useSecond = dualActive && i % 2 === 1 && path2 !== null;
+          const activeCurve = useSecond ? path2! : path1;
+          const streamDrop = useSecond ? nihlDrop2 : nihlDrop1;
+          const streamStrength = prof.neuralRate * streamDrop * Math.max(0.35, dbAmp);
+
+          const slotCount = dualActive ? Math.ceil(this.neuralPulses.length / 2) : this.neuralPulses.length;
+          const slotIdx = dualActive ? Math.floor(i / 2) : i;
+          const phase = (this.simTime * (0.28 + 0.16 * streamStrength) + slotIdx / slotCount) % 1.0;
+
+          if (activeCurve) {
+            activeCurve.getPoint(phase, this.tmpPulsePt);
+            activeCurve.getPoint(Math.min(1, phase + 0.025), this.tmpLookAhead);
+            orb.position.copy(this.tmpPulsePt);
+            orb.lookAt(this.tmpLookAhead);
+          }
+          orb.scale.setScalar(streamDrop < 0.5 ? 0.55 : 1.0);
+          const mat = orb.material as THREE.MeshBasicMaterial;
+          mat.color.setHex(useSecond ? 0xfbbf24 : col1);
+          mat.opacity = (0.35 + 0.65 * Math.sin(phase * Math.PI)) * Math.min(1.0, streamStrength * 1.15);
+        }
+      } else {
+        if (this.cochleaLeadLine1) this.cochleaLeadLine1.visible = false;
+        if (this.cochleaLeadLine2) this.cochleaLeadLine2.visible = false;
+        if (this.cochleaPeakNode1) this.cochleaPeakNode1.visible = false;
+        if (this.cochleaPeakNode2) this.cochleaPeakNode2.visible = false;
+
+        const baseCurve = this.audNerveFrontCurve ?? this.audNerveCurve;
+        for (let i = 0; i < this.neuralPulses.length; i++) {
+          const orb = this.neuralPulses[i];
+          const fiberIdx = i % 3;
+          const phase = (this.simTime * (0.32 + 0.18 * pulseStrength) + i / this.neuralPulses.length) % 1.0;
+          if (baseCurve) {
+            baseCurve.getPoint(phase, this.tmpPulsePt);
+            baseCurve.getPoint(Math.min(1, phase + 0.025), this.tmpLookAhead);
+          } else {
+            this.tmpPulsePt.lerpVectors(this.audNerveStartW, this.audNerveEndW, phase);
+            this.tmpLookAhead.copy(this.audNerveEndW);
+          }
+          const extraZ = this.audNerveFrontCurve ? 0 : THREE.MathUtils.lerp(0.064, 0.056, phase);
+          orb.position.set(
+            this.tmpPulsePt.x + nerveShiftX,
+            this.tmpPulsePt.y + (fiberIdx - 1) * 0.011 + nerveShiftY,
+            this.tmpPulsePt.z + extraZ + nerveShiftZ
+          );
+          orb.lookAt(
+            this.tmpLookAhead.x + nerveShiftX,
+            this.tmpLookAhead.y + (fiberIdx - 1) * 0.011 + nerveShiftY,
+            this.tmpLookAhead.z + extraZ + nerveShiftZ
+          );
+          orb.scale.setScalar(1.0);
+          const mat = orb.material as THREE.MeshBasicMaterial;
+          if (dualActive) {
+            mat.color.setHex(i % 2 === 0 ? 0x38bdf8 : 0xfbbf24);
+          } else {
+            mat.color.setHex(i % 2 === 0 ? 0xfde047 : 0xc084fc);
+          }
+          const singleBoost =
+            this.singlePulseActive && this.singlePulseProgress >= 0.72 ? 1.4 : 1.0;
+          mat.opacity = Math.sin(phase * Math.PI) * Math.min(1.0, pulseStrength * singleBoost);
+        }
       }
 
       if (this.cortexNodeGroup.visible && this.cortexCoreMesh && this.cortexHaloMesh) {
@@ -2538,6 +2737,81 @@ export class EarSceneManager {
     if (this.activeTab === 'cochlea' && this.onCochleaAnchorsCallback) {
       this.emitCochleaAnchors();
     }
+  }
+
+  private getTonotopicHex(u: number): number {
+    if (u < 0.34) return 0x38bdf8; // Base high frequency (cyan-blue)
+    if (u < 0.65) return 0x2dd4bf; // Mid cochlea (teal)
+    return 0xfbbf24; // Apex low frequency (amber-gold)
+  }
+
+  private sampleBasilarWorldAtU(u: number, out: THREE.Vector3): boolean {
+    const basilar = this.parts.get('Basilar_Membrane');
+    if (!basilar || this.spiralCurvePts.length < 2) return false;
+    const clamped = THREE.MathUtils.clamp(u, 0, 1);
+    const pts = this.spiralCurvePts;
+    if (clamped <= pts[0].u) {
+      out.copy(pts[0].pos);
+    } else if (clamped >= pts[pts.length - 1].u) {
+      out.copy(pts[pts.length - 1].pos);
+    } else {
+      let lo = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (clamped >= pts[i].u && clamped <= pts[i + 1].u) {
+          lo = i;
+          break;
+        }
+      }
+      const span = Math.max(1e-5, pts[lo + 1].u - pts[lo].u);
+      const t = (clamped - pts[lo].u) / span;
+      out.lerpVectors(pts[lo].pos, pts[lo + 1].pos, t);
+    }
+    basilar.mesh.localToWorld(out);
+    return true;
+  }
+
+  private getCachedTonotopicPath(
+    slot: 1 | 2,
+    uPeak: number,
+    nerveShift: THREE.Vector3
+  ): THREE.CatmullRomCurve3 | null {
+    if (this.audNerveSliceCenters.length < 2) return null;
+    const key = `${uPeak.toFixed(3)}|${nerveShift.x.toFixed(3)}|${nerveShift.y.toFixed(3)}|${nerveShift.z.toFixed(3)}`;
+    if (slot === 1 && key === this.cachedPathKey1 && this.cachedPath1) return this.cachedPath1;
+    if (slot === 2 && key === this.cachedPathKey2 && this.cachedPath2) return this.cachedPath2;
+
+    const peakW = new THREE.Vector3();
+    if (!this.sampleBasilarWorldAtU(uPeak, peakW)) return null;
+    peakW.z += 0.025;
+
+    const norm = THREE.MathUtils.clamp((uPeak - 0.08) / 0.84, 0, 1);
+    const firstSlice = this.audNerveSliceCenters[0];
+    const firstFrontZ = this.audNerveSliceFrontZ[0] ?? firstSlice.z + 0.065;
+    const firstHalfH = this.audNerveSliceHalfH[0] ?? 0.055;
+    const firstLaneY = THREE.MathUtils.lerp(-firstHalfH * 0.45, firstHalfH * 0.45, norm);
+    const funnelMid = new THREE.Vector3(
+      THREE.MathUtils.lerp(peakW.x, firstSlice.x + nerveShift.x, 0.55),
+      THREE.MathUtils.lerp(peakW.y, firstSlice.y + nerveShift.y + firstLaneY, 0.55),
+      Math.max(peakW.z, firstFrontZ + nerveShift.z) + 0.018
+    );
+
+    const pts: THREE.Vector3[] = [peakW, funnelMid];
+    for (let i = 0; i < this.audNerveSliceCenters.length; i++) {
+      const c = this.audNerveSliceCenters[i];
+      const fz = this.audNerveSliceFrontZ[i] ?? c.z + 0.065;
+      const hh = this.audNerveSliceHalfH[i] ?? 0.055;
+      const laneY = THREE.MathUtils.lerp(-hh * 0.46, hh * 0.46, norm);
+      pts.push(new THREE.Vector3(c.x + nerveShift.x, c.y + nerveShift.y + laneY, fz + nerveShift.z + 0.014));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    if (slot === 1) {
+      this.cachedPathKey1 = key;
+      this.cachedPath1 = curve;
+    } else {
+      this.cachedPathKey2 = key;
+      this.cachedPath2 = curve;
+    }
+    return curve;
   }
 
   private emitCochleaAnchors(): void {
