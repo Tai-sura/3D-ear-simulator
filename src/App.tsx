@@ -39,10 +39,18 @@ import {
   type BalanceAxis,
 } from './data/guidedTourData';
 import { EarAudioEngine } from './audio/EarAudioEngine';
-import { EarSceneManager, SceneStats, SinglePulseState } from './three/EarSceneManager';
+import {
+  CortiCameraPreset,
+  CortiLabelId,
+  CortiPhaseMode,
+  EarSceneManager,
+  SceneStats,
+  SinglePulseState,
+} from './three/EarSceneManager';
 import { EarViewport } from './components/EarViewport';
 import { GuidedTourOverlay } from './components/GuidedTourOverlay';
 import { InspectorPanel } from './components/InspectorPanel';
+import { CortiInspectorPanel } from './components/CortiInspectorPanel';
 import { TransductionPanel } from './components/phase2/TransductionPanel';
 import { PressureAndDbPanel } from './components/phase2/PressureAndDbPanel';
 import { CochleaPitchPanel } from './components/phase2/CochleaPitchPanel';
@@ -147,6 +155,9 @@ export function App() {
   const [crystalCochlea, setCrystalCochlea] = useState<boolean>(true);
   const [exaggeratedMotion, setExaggeratedMotion] = useState<boolean>(true);
   const [microView, setMicroView] = useState<'ear' | 'corti'>('ear');
+  const [cortiPhaseMode, setCortiPhaseMode] = useState<CortiPhaseMode>('auto');
+  const [cortiCameraPreset, setCortiCameraPreset] = useState<CortiCameraPreset>('crossSection');
+  const [selectedCortiPart, setSelectedCortiPart] = useState<CortiLabelId | null>('ihc');
   const [balanceAxis, setBalanceAxis] = useState<BalanceAxis>('none');
   const [tourActive, setTourActive] = useState<boolean>(false);
   const [tourPlaying, setTourPlaying] = useState<boolean>(false);
@@ -334,6 +345,9 @@ export function App() {
     sceneRef.current?.setExplode(0);
     sceneRef.current?.setPreset('coronalCutaway');
     setMicroView('ear');
+    setCortiPhaseMode('auto');
+    setCortiCameraPreset('crossSection');
+    setSelectedCortiPart('ihc');
     setBalanceAxis('none');
     setTourActive(false);
     setTourPlaying(false);
@@ -453,6 +467,28 @@ export function App() {
       applyTourStage(0);
     }
   };
+
+  const handleToggleMicroView = useCallback(
+    (target?: 'ear' | 'corti') => {
+      const next: 'ear' | 'corti' = target ?? (microView === 'ear' ? 'corti' : 'ear');
+      if (next === 'corti') {
+        const currentStage = GUIDED_TOUR_STAGES[Math.min(tourStageIdx, GUIDED_TOUR_STAGES.length - 1)];
+        if (tourActive && currentStage.id !== 'cochleaCorti') {
+          stopTourVoice();
+          setTourPlaying(false);
+          setTourActive(false);
+          setTourRegionGlow(null);
+          setTourBrainForced(false);
+        }
+        setCortiCameraPreset('crossSection');
+      } else {
+        setCortiPhaseMode('auto');
+        setCortiCameraPreset('crossSection');
+      }
+      setMicroView(next);
+    },
+    [microView, tourActive, tourStageIdx, stopTourVoice]
+  );
 
   useEffect(() => {
     if (!tourActive || !tourPlaying) return;
@@ -770,6 +806,9 @@ export function App() {
             crystalCochlea={crystalCochlea}
             exaggeratedMotion={exaggeratedMotion}
             microView={microView}
+            cortiPhaseMode={cortiPhaseMode}
+            cortiCameraPreset={cortiCameraPreset}
+            selectedCortiPart={selectedCortiPart}
             balanceAxis={balanceAxis}
             eustachianMode={eustachianMode}
             spotlightParts={tourActive ? GUIDED_TOUR_STAGES[tourStageIdx].spotlightParts : null}
@@ -784,15 +823,17 @@ export function App() {
             initialMotion={startup.initialMotion}
             inspectorCollapsed={inspectorCollapsed}
             onSelectPart={(id) => setSelectedId(id)}
+            onSelectCortiPart={(id) => setSelectedCortiPart(id)}
             onHoverPart={(id) => setHoveredId(id)}
             onStats={(s) => setStats(s)}
             onPulseUpdate={setPulseState}
-            onBackToFullEar={() => setMicroView('ear')}
+            onBackToFullEar={() => handleToggleMicroView('ear')}
             onUserCameraInterrupt={() => setTourPlaying(false)}
             sceneRef={sceneRef}
           />
 
           {/* Explicit Right Ear Orientation Badge + Z-Anatomy Credit */}
+          {microView === 'ear' && (
           <div
             className="mono"
             style={{
@@ -820,6 +861,7 @@ export function App() {
               ? 'Z-Anatomy (CC BY-SA 4.0)'
               : '3D Anatomy: Z-Anatomy / BodyParts3D (CC BY-SA 4.0)'}
           </div>
+          )}
 
           {/* Compact Split-Mode Floating Viewport Controls */}
           {isSplitMode && (
@@ -912,23 +954,41 @@ export function App() {
             </div>
           )}
 
-          {/* Phase 1 Anatomy Inspector + Bottom Dock (only in 'anatomy' tab) */}
+          {/* Phase 1 Anatomy Inspector or Dedicated Corti Micro Panel + Bottom Dock (only in 'anatomy' tab) */}
           {!isSplitMode && (
             <>
-              <InspectorPanel
-                lang={lang}
-                selectedId={selectedId}
-                hoveredId={hoveredId}
-                hiddenParts={hiddenParts}
-                isolatedPart={isolatedPart}
-                collapsed={inspectorCollapsed}
-                onToggleCollapse={setInspectorCollapsed}
-                onSelectPart={handleSelectPart}
-                onToggleHidePart={handleToggleHidePart}
-                onToggleRegion={handleToggleRegion}
-                onToggleIsolate={handleToggleIsolate}
-                onShowAllParts={handleShowAllParts}
-              />
+              {microView === 'corti' ? (
+                <CortiInspectorPanel
+                  lang={lang}
+                  frequencyHz={frequencyHz}
+                  soundDb={soundDb}
+                  cortiPhaseMode={cortiPhaseMode}
+                  cortiCameraPreset={cortiCameraPreset}
+                  selectedCortiPart={selectedCortiPart}
+                  collapsed={inspectorCollapsed}
+                  onToggleCollapse={setInspectorCollapsed}
+                  onChangePhaseMode={setCortiPhaseMode}
+                  onChangeCameraPreset={setCortiCameraPreset}
+                  onSelectCortiPart={(id) => setSelectedCortiPart(id)}
+                  onChangeFrequency={setFrequencyHz}
+                  onBackToFullEar={() => handleToggleMicroView('ear')}
+                />
+              ) : (
+                <InspectorPanel
+                  lang={lang}
+                  selectedId={selectedId}
+                  hoveredId={hoveredId}
+                  hiddenParts={hiddenParts}
+                  isolatedPart={isolatedPart}
+                  collapsed={inspectorCollapsed}
+                  onToggleCollapse={setInspectorCollapsed}
+                  onSelectPart={handleSelectPart}
+                  onToggleHidePart={handleToggleHidePart}
+                  onToggleRegion={handleToggleRegion}
+                  onToggleIsolate={handleToggleIsolate}
+                  onShowAllParts={handleShowAllParts}
+                />
+              )}
 
               <div
                 className="glass-panel"
@@ -1124,7 +1184,7 @@ export function App() {
                   </div>
 
                   <button
-                    onClick={() => setMicroView((m) => (m === 'ear' ? 'corti' : 'ear'))}
+                    onClick={() => handleToggleMicroView()}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1460,7 +1520,7 @@ export function App() {
                 crystalCochlea={crystalCochlea}
                 microView={microView}
                 onToggleCrystalCochlea={() => setCrystalCochlea((v) => !v)}
-                onToggleMicroView={() => setMicroView((m) => (m === 'ear' ? 'corti' : 'ear'))}
+                onToggleMicroView={() => handleToggleMicroView()}
                 onChangeFrequency={setFrequencyHz}
                 onChangeSecondFrequency={setSecondFrequencyHz}
                 onToggleAudio={handleToggleAudio}

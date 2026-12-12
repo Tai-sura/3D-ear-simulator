@@ -29,11 +29,23 @@ import {
   BrainCortexModule,
   type BrainNerveDockInfo,
   CochleaFluidModule,
+  type CortiCameraPreset,
+  type CortiLabelId,
   CortiMicroStage,
+  type CortiPhaseMode,
   MiddleEarDynamicsModule,
 } from './EarMicroModules';
 
+export type { CortiCameraPreset, CortiLabelId, CortiPhaseMode };
+
 export type PulseStage = 'acoustic' | 'mechanical' | 'fluid' | 'electrical';
+
+export interface ProjectedCortiLabel {
+  id: CortiLabelId;
+  x: number;
+  y: number;
+  visible: boolean;
+}
 
 export interface CochleaAnchor {
   id: 'base' | 'apex';
@@ -156,6 +168,8 @@ declare global {
       setShowPhysicsOverlay: (show: boolean) => void;
       setCrystalCochlea: (enabled: boolean) => void;
       setMicroView: (mode: 'ear' | 'corti') => void;
+      setCortiPhaseMode: (mode: CortiPhaseMode) => void;
+      setCortiCameraPreset: (preset: CortiCameraPreset) => void;
       setBalanceAxis: (axis: BalanceAxis) => void;
       setEustachianMode: (mode: EustachianPressureMode) => void;
       setSpotlightParts: (ids: EarPartId[] | null) => void;
@@ -221,6 +235,8 @@ export class EarSceneManager {
   private lastPulseEmitAt = 0;
 
   private microView: 'ear' | 'corti' = 'ear';
+  private cortiPhaseMode: CortiPhaseMode = 'auto';
+  private sssBackLight: THREE.DirectionalLight | null = null;
   private balanceAxis: BalanceAxis = 'none';
   private eustachianMode: EustachianPressureMode = 'ascentOutward';
   private prevEustachianMode: EustachianPressureMode = 'ascentOutward';
@@ -335,6 +351,7 @@ export class EarSceneManager {
   private onHoverCallback?: (id: EarPartId | null) => void;
   private onStatsCallback?: (stats: SceneStats) => void;
   private onLabelsCallback?: (labels: ProjectedLabel[]) => void;
+  private onCortiLabelsCallback?: (labels: ProjectedCortiLabel[]) => void;
   private onCochleaAnchorsCallback?: (anchors: CochleaAnchor[]) => void;
   private onPulseUpdateCallback?: (state: SinglePulseState) => void;
 
@@ -348,6 +365,7 @@ export class EarSceneManager {
       onHover?: (id: EarPartId | null) => void;
       onStats?: (stats: SceneStats) => void;
       onLabels?: (labels: ProjectedLabel[]) => void;
+      onCortiLabels?: (labels: ProjectedCortiLabel[]) => void;
       onCochleaAnchors?: (anchors: CochleaAnchor[]) => void;
       onPulseUpdate?: (state: SinglePulseState) => void;
       onUserCameraInterrupt?: () => void;
@@ -360,6 +378,7 @@ export class EarSceneManager {
     this.onHoverCallback = callbacks.onHover;
     this.onStatsCallback = callbacks.onStats;
     this.onLabelsCallback = callbacks.onLabels;
+    this.onCortiLabelsCallback = callbacks.onCortiLabels;
     this.onCochleaAnchorsCallback = callbacks.onCochleaAnchors;
     this.onPulseUpdateCallback = callbacks.onPulseUpdate;
     this.onUserCameraInterrupt = callbacks.onUserCameraInterrupt;
@@ -574,9 +593,9 @@ export class EarSceneManager {
     this.scene.add(fill);
 
     // Warm-amber rear backlight driving thickness-modulated Pinna backlit translucency
-    const sssBackLight = new THREE.DirectionalLight(0xff8c5a, 1.85);
-    sssBackLight.position.set(-2.2, 0.8, -3.5);
-    this.scene.add(sssBackLight);
+    this.sssBackLight = new THREE.DirectionalLight(0xff8c5a, 1.85);
+    this.sssBackLight.position.set(-2.2, 0.8, -3.5);
+    this.scene.add(this.sssBackLight);
 
     const rimCyan = new THREE.DirectionalLight(0x38bdf8, 1.05);
     rimCyan.position.set(1.2, 4.2, -5.2);
@@ -1719,6 +1738,9 @@ export class EarSceneManager {
   private syncOverlayVisibility(): void {
     const prof = this.getPathologyProfile();
     const isEar = this.microView === 'ear';
+    if (this.sssBackLight) {
+      this.sssBackLight.intensity = isEar ? 1.85 : 0.08;
+    }
     if (this.earModelGroup) this.earModelGroup.visible = isEar;
     this.cortiStage.group.visible = !isEar;
 
@@ -1837,7 +1859,7 @@ export class EarSceneManager {
         pos: this.camera.position.clone(),
         target: this.controls.target.clone(),
       };
-      this.flyTo(new THREE.Vector3(0.18, 0.78, 3.65), new THREE.Vector3(-0.18, -0.02, 0.0));
+      this.flyTo(new THREE.Vector3(-2.12, 0.34, 0.68), new THREE.Vector3(-0.24, 0.04, -0.02));
     } else if (this.savedEarCamera) {
       this.flyTo(this.savedEarCamera.pos.clone(), this.savedEarCamera.target.clone());
       this.savedEarCamera = null;
@@ -1845,6 +1867,23 @@ export class EarSceneManager {
     this.syncOverlayVisibility();
     if (mode === 'corti') {
       this.onLabelsCallback?.([]);
+    } else {
+      this.onCortiLabelsCallback?.([]);
+    }
+  }
+
+  public setCortiPhaseMode(mode: CortiPhaseMode): void {
+    this.cortiPhaseMode = mode;
+  }
+
+  public setCortiCameraPreset(preset: CortiCameraPreset): void {
+    if (this.microView !== 'corti') return;
+    if (preset === 'top') {
+      this.flyTo(new THREE.Vector3(-0.24, 2.28, 0.62), new THREE.Vector3(-0.24, 0.02, 0.02));
+    } else if (preset === 'bottomNerve') {
+      this.flyTo(new THREE.Vector3(-1.38, -1.25, -1.30), new THREE.Vector3(-0.36, -0.26, -0.22));
+    } else {
+      this.flyTo(new THREE.Vector3(-2.12, 0.34, 0.68), new THREE.Vector3(-0.24, 0.04, -0.02));
     }
   }
 
@@ -1986,6 +2025,7 @@ export class EarSceneManager {
     this.labelsVisible = visible;
     if (!visible) {
       this.onLabelsCallback?.([]);
+      this.onCortiLabelsCallback?.([]);
     }
   }
 
@@ -2219,9 +2259,10 @@ export class EarSceneManager {
     const malleusBulgeShiftX = this.currentEardrumBulge * 0.26;
     const incusBulgeRot = this.currentEardrumBulgeNorm * 0.055;
 
+    const prof = this.getPathologyProfile();
+    const dbAmp = 0.45 + 0.75 * Math.max(0, Math.min(1, (this.soundDb - 20) / 90));
+
     if (this.motionEnabled) {
-      const prof = this.getPathologyProfile();
-      const dbAmp = 0.45 + 0.75 * Math.max(0, Math.min(1, (this.soundDb - 20) / 90));
       const freqFactor = 0.8 + 1.4 * ((Math.log10(this.frequencyHz) - 2.0) / 1.9);
       const teachBoost =
         this.exaggeratedMotion && (this.activeTab === 'transduction' || this.activeTab === 'pressure') ? 2.15 : 1.0;
@@ -2445,7 +2486,8 @@ export class EarSceneManager {
         dbAmp,
         prof.cochleaDriveScale,
         prof.highFreqLoss,
-        true
+        true,
+        this.cortiPhaseMode
       );
       this.brainCortex.update(
         this.simTime,
@@ -2471,7 +2513,15 @@ export class EarSceneManager {
         incus.mesh.rotation.z = incus.baseRotation.z + incusBulgeRot;
       }
       this.balanceFluid.update(this.simTime, this.balanceAxis, false);
-      this.cortiStage.update(this.simTime, this.frequencyHz, 0.7, 1.0, this.pathology === 'nihl', false);
+      this.cortiStage.update(
+        this.simTime,
+        this.frequencyHz,
+        dbAmp,
+        prof.cochleaDriveScale,
+        prof.highFreqLoss,
+        false,
+        this.cortiPhaseMode
+      );
       this.brainCortex.update(this.simTime, 0.5, false, false);
       this.middleEarDynamics.update(this.simTime, this.eustachianMode, false);
     }
@@ -2481,6 +2531,9 @@ export class EarSceneManager {
 
     if (this.microView === 'ear' && (this.labelsVisible || this.spotlightParts !== null) && this.onLabelsCallback) {
       this.emitProjectedLabels();
+    }
+    if (this.microView === 'corti' && this.labelsVisible && this.onCortiLabelsCallback) {
+      this.emitCortiLabels();
     }
     if (this.activeTab === 'cochlea' && this.onCochleaAnchorsCallback) {
       this.emitCochleaAnchors();
@@ -2548,6 +2601,31 @@ export class EarSceneManager {
     this.onLabelsCallback?.(projected);
   }
 
+  private emitCortiLabels(): void {
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    if (w <= 0 || h <= 0) return;
+
+    const anchors = this.cortiStage.getLabelAnchorsWorld();
+    const projected: ProjectedCortiLabel[] = [];
+    const tmp = this.tmpLabelVec;
+
+    for (const a of anchors) {
+      tmp.copy(a.pos).project(this.camera);
+      const inFront = tmp.z >= -1 && tmp.z <= 1;
+      const sx = (tmp.x * 0.5 + 0.5) * w;
+      const sy = (-tmp.y * 0.5 + 0.5) * h;
+      const inside = sx > 36 && sx < w - 36 && sy > 36 && sy < h - 36;
+      projected.push({
+        id: a.id,
+        x: sx,
+        y: sy,
+        visible: inFront && inside,
+      });
+    }
+    this.onCortiLabelsCallback?.(projected);
+  }
+
   public getPerfInfo(): PerfInfo {
     const info = this.renderer.info;
     info.autoReset = false;
@@ -2590,6 +2668,8 @@ export class EarSceneManager {
       setShowPhysicsOverlay: (show) => this.setShowPhysicsOverlay(show),
       setCrystalCochlea: (enabled) => this.setCrystalCochlea(enabled),
       setMicroView: (mode) => this.setMicroView(mode),
+      setCortiPhaseMode: (mode) => this.setCortiPhaseMode(mode),
+      setCortiCameraPreset: (preset) => this.setCortiCameraPreset(preset),
       setBalanceAxis: (axis) => this.setBalanceAxis(axis),
       setEustachianMode: (mode) => this.setEustachianMode(mode),
       setSpotlightParts: (ids) => this.setSpotlightParts(ids),

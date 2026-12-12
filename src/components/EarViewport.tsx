@@ -4,7 +4,11 @@ import type { BalanceAxis } from '../data/guidedTourData';
 import { AppTabId, EustachianPressureMode, PathologyId } from '../data/phase2Data';
 import {
   CochleaAnchor,
+  type CortiCameraPreset,
+  type CortiLabelId,
+  type CortiPhaseMode,
   EarSceneManager,
+  type ProjectedCortiLabel,
   ProjectedLabel,
   SceneStats,
   SinglePulseState,
@@ -32,6 +36,9 @@ interface EarViewportProps {
   crystalCochlea?: boolean;
   exaggeratedMotion?: boolean;
   microView?: 'ear' | 'corti';
+  cortiPhaseMode?: CortiPhaseMode;
+  cortiCameraPreset?: CortiCameraPreset;
+  selectedCortiPart?: CortiLabelId | null;
   balanceAxis?: BalanceAxis;
   eustachianMode?: EustachianPressureMode;
   spotlightParts?: EarPartId[] | null;
@@ -46,6 +53,7 @@ interface EarViewportProps {
   initialMotion?: boolean;
   inspectorCollapsed?: boolean;
   onSelectPart: (id: EarPartId | null) => void;
+  onSelectCortiPart?: (id: CortiLabelId) => void;
   onHoverPart: (id: EarPartId | null) => void;
   onStats: (stats: SceneStats) => void;
   onPulseUpdate?: (state: SinglePulseState) => void;
@@ -60,6 +68,24 @@ interface PositionedLabel extends ProjectedLabel {
   elbowX: number;
   elbowY: number;
 }
+
+interface PositionedCortiLabel extends ProjectedCortiLabel {
+  labelX: number;
+  labelY: number;
+  elbowX: number;
+  elbowY: number;
+}
+
+const CORTI_LABELS: Record<CortiLabelId, { zh: string; en: string; topArc: boolean }> = {
+  tectorial: { zh: '蓋膜', en: 'Tectorial Membrane', topArc: true },
+  stereocilia: { zh: '靜纖毛', en: 'Stereocilia', topArc: true },
+  ihc: { zh: '內毛細胞 (IHC)', en: 'Inner Hair Cell', topArc: true },
+  ohc: { zh: '外毛細胞 (OHC)', en: 'Outer Hair Cells', topArc: true },
+  tunnel: { zh: '柯蒂氏隧道', en: 'Tunnel of Corti', topArc: false },
+  deiters: { zh: '支持細胞', en: 'Supporting Cells', topArc: false },
+  basilar: { zh: '基底膜', en: 'Basilar Membrane', topArc: false },
+  nerve: { zh: '耳蝸神經纖維', en: 'Cochlear Nerve Fibres', topArc: false },
+};
 
 const TOP_ARC_IDS = new Set<EarPartId>([
   'Pinna',
@@ -76,8 +102,10 @@ const TOP_ARC_IDS = new Set<EarPartId>([
   'Temporal_Bone_Back',
 ]);
 
-function spreadRowHorizontally(
-  items: PositionedLabel[],
+function spreadRowHorizontally<
+  T extends { x: number; labelX: number; labelY: number; elbowX: number; elbowY: number }
+>(
+  items: T[],
   minX: number,
   maxX: number,
   minGap: number,
@@ -160,6 +188,32 @@ function deconflictLabels(
   return [...topItems, ...botItems];
 }
 
+function deconflictCortiLabels(
+  raw: ProjectedCortiLabel[],
+  width: number,
+  height: number,
+  inspectorCollapsed = false
+): PositionedCortiLabel[] {
+  if (width < 640) return [];
+  const rightSafeMargin = width > 900 && !inspectorCollapsed ? 392 : 84;
+  const visible = raw.filter((l) => l.visible && l.x < width - rightSafeMargin + 24);
+  if (visible.length === 0) return [];
+
+  const topItems: PositionedCortiLabel[] = [];
+  const botItems: PositionedCortiLabel[] = [];
+  for (const l of visible) {
+    const base: PositionedCortiLabel = { ...l, labelX: l.x, labelY: l.y, elbowX: l.x, elbowY: l.y };
+    if (CORTI_LABELS[l.id].topArc) topItems.push(base);
+    else botItems.push(base);
+  }
+  const minX = 78;
+  const maxX = Math.max(minX + 120, width - rightSafeMargin - 16);
+  const gap = width < 900 ? 86 : 112;
+  spreadRowHorizontally(topItems, minX, maxX, gap, 72, height - 122, true);
+  spreadRowHorizontally(botItems, minX, maxX, gap, 72, height - 122, false);
+  return [...topItems, ...botItems];
+}
+
 export const EarViewport: React.FC<EarViewportProps> = ({
   lang,
   activeTab = 'anatomy',
@@ -182,6 +236,9 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   crystalCochlea = true,
   exaggeratedMotion = true,
   microView = 'ear',
+  cortiPhaseMode = 'auto',
+  cortiCameraPreset = 'crossSection',
+  selectedCortiPart = null,
   balanceAxis = 'none',
   eustachianMode = 'ascentOutward',
   spotlightParts = null,
@@ -196,6 +253,7 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   initialMotion,
   inspectorCollapsed = false,
   onSelectPart,
+  onSelectCortiPart,
   onHoverPart,
   onStats,
   onPulseUpdate,
@@ -209,6 +267,7 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   const onInterruptRef = useRef(onUserCameraInterrupt);
   onInterruptRef.current = onUserCameraInterrupt;
   const [labels, setLabels] = useState<ProjectedLabel[]>([]);
+  const [cortiLabels, setCortiLabels] = useState<ProjectedCortiLabel[]>([]);
   const [cochleaAnchors, setCochleaAnchors] = useState<CochleaAnchor[]>([]);
   const [dims, setDims] = useState({ w: 1200, h: 800 });
 
@@ -227,6 +286,7 @@ export const EarViewport: React.FC<EarViewportProps> = ({
       onHover: onHoverPart,
       onStats,
       onLabels: (proj) => setLabels(proj),
+      onCortiLabels: (proj) => setCortiLabels(proj),
       onCochleaAnchors: (anchors) => setCochleaAnchors(anchors),
       onPulseUpdate: (st) => onPulseRef.current?.(st),
       onUserCameraInterrupt: () => onInterruptRef.current?.(),
@@ -330,6 +390,14 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   }, [microView]);
 
   useEffect(() => {
+    sceneRef.current?.setCortiPhaseMode(cortiPhaseMode);
+  }, [cortiPhaseMode]);
+
+  useEffect(() => {
+    sceneRef.current?.setCortiCameraPreset(cortiCameraPreset);
+  }, [cortiCameraPreset]);
+
+  useEffect(() => {
     sceneRef.current?.setBalanceAxis(balanceAxis);
   }, [balanceAxis]);
 
@@ -353,6 +421,10 @@ export const EarViewport: React.FC<EarViewportProps> = ({
   const placedLabels = useMemo(
     () => (showLabels && microView === 'ear' ? deconflictLabels(labels, dims.w, dims.h, inspectorCollapsed) : []),
     [labels, showLabels, microView, dims.w, dims.h, inspectorCollapsed]
+  );
+  const placedCortiLabels = useMemo(
+    () => (labelsVisible && microView === 'corti' ? deconflictCortiLabels(cortiLabels, dims.w, dims.h, inspectorCollapsed) : []),
+    [cortiLabels, labelsVisible, microView, dims.w, dims.h, inspectorCollapsed]
   );
   const compactCaptionMeta = dims.w < 900 && selectedId ? EAR_PARTS[selectedId] : null;
 
@@ -514,18 +586,78 @@ export const EarViewport: React.FC<EarViewportProps> = ({
         </>
       )}
 
-      {/* 3D Organ of Corti Micro-Scene Floating Header & Back Button */}
+      {/* 3D Organ of Corti Micro-Scene Floating Header & Labels */}
+      {microView === 'corti' && labelsVisible && placedCortiLabels.length > 0 && (
+        <>
+          <svg
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              pointerEvents: 'none',
+              zIndex: 4,
+            }}
+          >
+            {placedCortiLabels.map((l) => {
+              const isSel = l.id === selectedCortiPart;
+              return (
+                <g key={l.id}>
+                  <polyline
+                    points={`${l.x},${l.y} ${l.elbowX},${l.elbowY} ${l.labelX},${l.labelY}`}
+                    fill="none"
+                    stroke={isSel ? 'rgba(45, 212, 191, 0.95)' : 'rgba(186, 210, 232, 0.52)'}
+                    strokeWidth={isSel ? 1.6 : 1}
+                  />
+                  <circle cx={l.x} cy={l.y} r={isSel ? 3.5 : 2.3} fill={isSel ? '#2dd4bf' : '#e2e8f0'} />
+                </g>
+              );
+            })}
+          </svg>
+          {placedCortiLabels.map((l) => {
+            const meta = CORTI_LABELS[l.id];
+            const isSel = l.id === selectedCortiPart;
+            return (
+              <button
+                key={l.id}
+                onClick={() => onSelectCortiPart?.(l.id)}
+                style={{
+                  position: 'absolute',
+                  left: `${l.labelX}px`,
+                  top: `${l.labelY}px`,
+                  transform: 'translate(-50%, -50%)',
+                  zIndex: isSel ? 8 : 5,
+                  padding: '3px 8px',
+                  borderRadius: '4px',
+                  fontSize: '10.5px',
+                  fontWeight: isSel ? 700 : 500,
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer',
+                  color: isSel ? '#ecfeff' : '#cbd5e1',
+                  background: isSel ? 'rgba(13, 148, 136, 0.9)' : 'rgba(10, 18, 32, 0.84)',
+                  border: `1px solid ${isSel ? 'rgba(45, 212, 191, 0.9)' : 'rgba(148, 163, 184, 0.28)'}`,
+                  backdropFilter: 'blur(6px)',
+                }}
+              >
+                {meta[lang]}
+              </button>
+            );
+          })}
+        </>
+      )}
+
       {microView === 'corti' && (
         <div
           style={{
             position: 'absolute',
             top: '12px',
             left: '12px',
-            right: '12px',
+            right: inspectorCollapsed ? '148px' : dims.w >= 900 ? '342px' : '12px',
             zIndex: 22,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
             gap: '8px',
             pointerEvents: 'none',
           }}
@@ -542,9 +674,17 @@ export const EarViewport: React.FC<EarViewportProps> = ({
               border: '1px solid rgba(45, 212, 191, 0.48)',
             }}
           >
-            {lang === 'zh'
-              ? '3D 微觀特寫：柯蒂氏器 · 蓋膜剪切推彎感覺毛細胞纖毛 → 金色神經脈衝'
-              : '3D Micro-View: Organ of Corti · Stereocilia Shear → Golden Nerve Impulses'}
+            {cortiPhaseMode === 'peak'
+              ? lang === 'zh'
+                ? '3D 微觀特寫 · 【興奮峰 +Z】基底膜上抬 → 蓋膜向 +Z 徑向剪切 → 內毛細胞釋放脈衝'
+                : '3D Micro-View · [Peak +Z] BM Lift → Radial Shear (+Z) → IHC Synaptic Impulses'
+              : cortiPhaseMode === 'trough'
+              ? lang === 'zh'
+                ? '3D 微觀特寫 · 【抑制谷 -Z】基底膜下壓 → 纖毛向 -Z 矮側傾（抑制）→ 突觸靜息無脈衝'
+                : '3D Micro-View · [Inhibition -Z] BM Down → Stereocilia Tilt -Z → Synapses Quiet'
+              : lang === 'zh'
+              ? '3D 微觀特寫：柯蒂氏器 · 徑向剪切（+Z 興奮／-Z 抑制）→ 內毛細胞突觸脈衝'
+              : '3D Micro-View: Organ of Corti · Radial Shear (+Z Excite / -Z Inhibit) → IHC Impulses'}
           </div>
           {onBackToFullEar && (
             <button

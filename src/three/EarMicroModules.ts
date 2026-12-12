@@ -435,35 +435,95 @@ export class BalanceFluidModule {
 }
 
 // ============================================================================
-// 3. Dedicated 3D Organ of Corti & Stereocilia Micro-Stage
+// 3. Dedicated 3D Organ of Corti & Stereocilia Micro-Stage (Radial Shear Model)
 // ============================================================================
+export type CortiPhaseMode = 'auto' | 'peak' | 'trough';
+export type CortiCameraPreset = 'crossSection' | 'top' | 'bottomNerve';
+export type CortiLabelId =
+  | 'tectorial'
+  | 'stereocilia'
+  | 'ihc'
+  | 'ohc'
+  | 'tunnel'
+  | 'deiters'
+  | 'basilar'
+  | 'nerve';
+
+export interface CortiLabelAnchor {
+  id: CortiLabelId;
+  pos: THREE.Vector3;
+}
+
 export class CortiMicroStage {
   public readonly group = new THREE.Group();
   private basilarMesh: THREE.Mesh | null = null;
   private basilarBaseY: Float32Array = new Float32Array(0);
   private tectorialMesh: THREE.Mesh | null = null;
-  private cellBodies: THREE.InstancedMesh | null = null;
-  private cellNuclei: THREE.InstancedMesh | null = null;
-  private ciliaMesh: THREE.InstancedMesh | null = null;
+  private reticularMesh: THREE.Mesh | null = null;
+  private ihcCushionMesh: THREE.Mesh | null = null;
+
+  private innerPillars: THREE.InstancedMesh | null = null;
+  private outerPillars: THREE.InstancedMesh | null = null;
+  private deitersCups: THREE.InstancedMesh | null = null;
+
+  private ihcBodies: THREE.InstancedMesh | null = null;
+  private ihcNuclei: THREE.InstancedMesh | null = null;
+  private ihcSynapses: THREE.InstancedMesh | null = null;
+  private ohcBodies: THREE.InstancedMesh | null = null;
+  private ohcNuclei: THREE.InstancedMesh | null = null;
+
+  private ihcCiliaMesh: THREE.InstancedMesh | null = null;
+  private ohcCiliaMesh: THREE.InstancedMesh | null = null;
   private sparksMesh: THREE.InstancedMesh | null = null;
 
   private readonly cols = 8;
-  private readonly rows = 4; // 1 IHC row + 3 OHC rows
-  private readonly ciliaPerCell = 7;
-  private readonly sparkCount = 36;
-  private cellAnchors: { x: number; z: number; row: number; col: number }[] = [];
+  private readonly ihcCiliaPerCell = 9; // 3 linear ranks x 3 radial grades (-Z -> +Z)
+  private readonly ohcRows = 3;
+  private readonly ohcCiliaPerCell = 7; // V-shaped staircase pointing +Z
+  private readonly sparksPerFibre = 5;
+  private readonly sparkCount = 8 * 5;
+
+  private readonly ihcZ = -0.38;
+  private readonly ohcZ = [0.08, 0.24, 0.40];
+  private colX: number[] = [];
+  private ohcAnchors: { x: number; z: number; row: number; col: number }[] = [];
+  private afferentCurves: THREE.CatmullRomCurve3[] = [];
+  private lastPhase = 0.72;
+  private lastTmY = 0;
+  private lastTmZ = 0;
+  private lastMidWave = 0;
+
   private tmpObj = new THREE.Object3D();
   private tmpColor = new THREE.Color();
-  private healthyCol = new THREE.Color(0xe2e8f0);
-  private hotCol = new THREE.Color(0x5eead4);
+  private tmpVecA = new THREE.Vector3();
+  private tmpVecB = new THREE.Vector3();
+  private tmpQuat = new THREE.Quaternion();
+  private upVec = new THREE.Vector3(0, 1, 0);
+
+  private neutralCilCol = new THREE.Color(0xe2e8f0);
+  private excCilCol = new THREE.Color(0x38f9d7);
+  private excGoldCol = new THREE.Color(0xfef08a);
+  private inhCilCol = new THREE.Color(0x64748b);
   private nihlCol = new THREE.Color(0xef4444);
+  private synDimCol = new THREE.Color(0x92400e);
+  private synHotCol = new THREE.Color(0xfbbf24);
 
   public build(): void {
     this.group.position.set(-0.24, 0.14, 0.0);
     this.group.visible = false;
 
-    // 1. Undulating Basilar Membrane floor
-    const bmGeo = new THREE.PlaneGeometry(2.55, 1.32, 52, 16);
+    for (let c = 0; c < this.cols; c++) {
+      this.colX.push(THREE.MathUtils.lerp(-0.88, 0.88, c / (this.cols - 1)));
+    }
+    for (let c = 0; c < this.cols; c++) {
+      const x = this.colX[c];
+      for (let r = 0; r < this.ohcRows; r++) {
+        this.ohcAnchors.push({ x, z: this.ohcZ[r], row: r, col: c });
+      }
+    }
+
+    // 1. Translucent Basilar Membrane floor (subtle opacity so IHC afferent fibres beneath remain clearly visible)
+    const bmGeo = new THREE.PlaneGeometry(2.55, 1.36, 52, 16);
     bmGeo.rotateX(-Math.PI / 2);
     const pos = bmGeo.getAttribute('position');
     this.basilarBaseY = new Float32Array(pos.count);
@@ -474,111 +534,229 @@ export class CortiMicroStage {
     const bmMat = new THREE.MeshPhysicalMaterial({
       color: 0x0f766e,
       emissive: 0x0d9488,
-      emissiveIntensity: 0.34,
-      roughness: 0.30,
-      metalness: 0.05,
+      emissiveIntensity: 0.24,
+      roughness: 0.45,
+      metalness: 0.04,
       transparent: true,
-      opacity: 0.90,
+      opacity: 0.62,
+      depthWrite: false,
       side: THREE.DoubleSide,
     });
     this.basilarMesh = new THREE.Mesh(bmGeo, bmMat);
+    this.basilarMesh.renderOrder = 2;
     this.group.add(this.basilarMesh);
 
-    // 2. Sculpted organic Tectorial Membrane canopy seated directly on stereocilia tips (zero floating gap)
+    // 2. Cantilevered Tectorial Membrane in Z-Y radial cross-section, extruded along X
+    // Shape X maps directly to +Z after rotateY(-PI/2): -0.72 (inner spiral limbus hinge) -> +0.56 (outer margin)
+    // Arched high over IHC (-0.38 -> y~0.165) for clear endolymph gap, lower over OHC (+0.08..+0.40 -> y~0.055) so tallest OHC cilia embed visibly
     const tmShape = new THREE.Shape();
-    tmShape.moveTo(-1.22, -0.02);
-    tmShape.quadraticCurveTo(-0.45, 0.08, 0.45, 0.075);
-    tmShape.quadraticCurveTo(1.20, 0.05, 1.24, -0.015);
-    tmShape.quadraticCurveTo(1.18, -0.055, 0.45, -0.048);
-    tmShape.quadraticCurveTo(-0.45, -0.042, -1.22, -0.02);
+    tmShape.moveTo(-0.74, 0.02);
+    tmShape.quadraticCurveTo(-0.56, 0.27, -0.18, 0.245);
+    tmShape.quadraticCurveTo(0.24, 0.195, 0.56, 0.13);
+    tmShape.quadraticCurveTo(0.58, 0.06, 0.46, 0.052); // underside over OHCs ~0.052 (embeds tallest OHC cilia deeply at all phases)
+    tmShape.quadraticCurveTo(0.05, 0.062, -0.05, 0.095);
+    tmShape.quadraticCurveTo(-0.38, 0.165, -0.58, 0.13); // arched underside over IHC ~0.165 (clear fluid gap above IHC tips)
+    tmShape.quadraticCurveTo(-0.72, 0.085, -0.74, 0.02);
     const tmGeo = new THREE.ExtrudeGeometry(tmShape, {
-      depth: 1.12,
+      depth: 2.04,
       bevelEnabled: true,
-      bevelSize: 0.022,
-      bevelThickness: 0.022,
+      bevelSize: 0.016,
+      bevelThickness: 0.016,
       bevelSegments: 3,
       curveSegments: 20,
     });
-    tmGeo.translate(0, 0, -0.56);
+    tmGeo.translate(0, 0, -1.02);
+    tmGeo.rotateY(-Math.PI / 2); // shapeX -> +Z, extruded Z -> -X (symmetric along X)
     const tmMat = new THREE.MeshPhysicalMaterial({
       color: 0x7dd3fc,
       emissive: 0x0284c7,
-      emissiveIntensity: 0.22,
-      roughness: 0.14,
-      clearcoat: 0.90,
+      emissiveIntensity: 0.18,
+      roughness: 0.15,
+      clearcoat: 0.85,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.28,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     this.tectorialMesh = new THREE.Mesh(tmGeo, tmMat);
-    this.tectorialMesh.position.set(0, 0.165, 0.02);
-    this.tectorialMesh.renderOrder = 6;
+    this.tectorialMesh.renderOrder = 7;
     this.group.add(this.tectorialMesh);
 
-    // 3. 32 Sensory Hair Cells (8 columns x 4 rows) + glowing nuclei
-    const totalCells = this.cols * this.rows;
-    const bodyGeo = new THREE.CapsuleGeometry(0.054, 0.16, 6, 12);
-    const bodyMat = new THREE.MeshPhysicalMaterial({
-      color: 0x6366f1,
-      emissive: 0x312e81,
+    // 3. Supporting Architecture: Pillar Cells (Tunnel of Corti), Deiters' Cups, IHC Cushion & Reticular Lamina
+    const pillarGeo = new THREE.CylinderGeometry(0.016, 0.024, 1.0, 10);
+    const pillarMat = new THREE.MeshPhysicalMaterial({
+      color: 0x94a3b8,
+      emissive: 0x334155,
+      emissiveIntensity: 0.22,
+      roughness: 0.36,
+      transparent: true,
+      opacity: 0.56,
+    });
+    this.innerPillars = new THREE.InstancedMesh(pillarGeo, pillarMat, this.cols);
+    this.outerPillars = new THREE.InstancedMesh(pillarGeo, pillarMat, this.cols);
+
+    const cupPts = [
+      new THREE.Vector2(0.004, 0.0),
+      new THREE.Vector2(0.044, 0.0),
+      new THREE.Vector2(0.030, 0.07),
+      new THREE.Vector2(0.047, 0.135),
+      new THREE.Vector2(0.049, 0.165),
+      new THREE.Vector2(0.041, 0.165),
+      new THREE.Vector2(0.036, 0.11),
+      new THREE.Vector2(0.004, 0.105),
+    ];
+    const cupGeo = new THREE.LatheGeometry(cupPts, 14);
+    const cupMat = new THREE.MeshPhysicalMaterial({
+      color: 0x64748b,
+      emissive: 0x1e293b,
+      emissiveIntensity: 0.24,
+      roughness: 0.40,
+      transparent: true,
+      opacity: 0.64,
+    });
+    this.deitersCups = new THREE.InstancedMesh(cupGeo, cupMat, this.ohcAnchors.length);
+
+    const cushionGeo = new THREE.BoxGeometry(1.94, 0.095, 0.22);
+    const cushionMat = new THREE.MeshPhysicalMaterial({
+      color: 0x475569,
+      emissive: 0x1e293b,
+      emissiveIntensity: 0.20,
+      roughness: 0.45,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    });
+    this.ihcCushionMesh = new THREE.Mesh(cushionGeo, cushionMat);
+    this.ihcCushionMesh.position.set(0, -0.292, this.ihcZ);
+    this.group.add(this.ihcCushionMesh);
+
+    const retGeo = new THREE.BoxGeometry(1.92, 0.012, 0.90);
+    const retMat = new THREE.MeshPhysicalMaterial({
+      color: 0xcbd5e1,
+      emissive: 0x334155,
+      emissiveIntensity: 0.18,
+      roughness: 0.25,
+      transparent: true,
+      opacity: 0.20,
+      depthWrite: false,
+    });
+    this.reticularMesh = new THREE.Mesh(retGeo, retMat);
+    this.reticularMesh.position.set(0, -0.055, 0.01);
+    this.reticularMesh.renderOrder = 4;
+    this.group.add(this.reticularMesh);
+
+    // 4A. 8 Pear/Flask-Shaped Inner Hair Cells (IHC - main sensory cells, ~95% afferent fibres)
+    const ihcPts = [
+      new THREE.Vector2(0.002, -0.105),
+      new THREE.Vector2(0.052, -0.098),
+      new THREE.Vector2(0.068, -0.055),
+      new THREE.Vector2(0.060, 0.005),
+      new THREE.Vector2(0.036, 0.068),
+      new THREE.Vector2(0.046, 0.105),
+      new THREE.Vector2(0.002, 0.105),
+    ];
+    const ihcGeo = new THREE.LatheGeometry(ihcPts, 16);
+    const ihcMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.36,
+      roughness: 0.24,
+      clearcoat: 0.6,
+      transparent: true,
+      opacity: 0.92,
+    });
+    this.ihcBodies = new THREE.InstancedMesh(ihcGeo, ihcMat, this.cols);
+
+    const ihcNucGeo = new THREE.SphereGeometry(0.030, 10, 10);
+    const ihcNucMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.94 });
+    this.ihcNuclei = new THREE.InstancedMesh(ihcNucGeo, ihcNucMat, this.cols);
+
+    // Synaptic boutons seated directly under each IHC base
+    const synGeo = new THREE.SphereGeometry(0.022, 12, 12);
+    const synMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.96,
+    });
+    this.ihcSynapses = new THREE.InstancedMesh(synGeo, synMat, this.cols);
+
+    // 4B. 24 Cylindrical Outer Hair Cells (OHC - mechanical cochlear amplifier)
+    const ohcGeo = new THREE.CapsuleGeometry(0.036, 0.115, 6, 12);
+    const ohcMat = new THREE.MeshPhysicalMaterial({
+      color: 0x7c3aed,
+      emissive: 0x3b0764,
       emissiveIntensity: 0.36,
       roughness: 0.26,
       clearcoat: 0.55,
       transparent: true,
       opacity: 0.90,
     });
-    this.cellBodies = new THREE.InstancedMesh(bodyGeo, bodyMat, totalCells);
+    this.ohcBodies = new THREE.InstancedMesh(ohcGeo, ohcMat, this.ohcAnchors.length);
 
-    const nucGeo = new THREE.SphereGeometry(0.028, 10, 10);
-    const nucMat = new THREE.MeshBasicMaterial({
-      color: 0xc4b5fd,
-      transparent: true,
-      opacity: 0.92,
-    });
-    this.cellNuclei = new THREE.InstancedMesh(nucGeo, nucMat, totalCells);
+    const ohcNucGeo = new THREE.SphereGeometry(0.022, 10, 10);
+    const ohcNucMat = new THREE.MeshBasicMaterial({ color: 0xc4b5fd, transparent: true, opacity: 0.90 });
+    this.ohcNuclei = new THREE.InstancedMesh(ohcNucGeo, ohcNucMat, this.ohcAnchors.length);
 
-    const rowZ = [-0.40, 0.02, 0.21, 0.40];
-    for (let c = 0; c < this.cols; c++) {
-      const x = THREE.MathUtils.lerp(-0.92, 0.92, c / (this.cols - 1));
-      for (let r = 0; r < this.rows; r++) {
-        this.cellAnchors.push({ x, z: rowZ[r], row: r, col: c });
-      }
-    }
-
-    // 4. 224 individual 3D Stereocilia filaments extending cleanly into Tectorial Membrane underside
-    const totalCilia = totalCells * this.ciliaPerCell;
-    const cilGeo = new THREE.CylinderGeometry(0.006, 0.009, 0.21, 7);
-    cilGeo.translate(0, 0.105, 0);
+    // 5. Radial Stereocilia (IHC linear non-touching vs OHC V-shaped TM-embedded)
+    const cilGeo = new THREE.CylinderGeometry(0.0052, 0.0078, 0.165, 7);
+    cilGeo.translate(0, 0.0825, 0);
     const cilMat = new THREE.MeshStandardMaterial({
-      color: 0xf1f5f9,
-      emissive: 0x2dd4bf,
-      emissiveIntensity: 0.42,
+      color: 0xf8fafc,
+      emissive: 0x0f766e,
+      emissiveIntensity: 0.28,
       roughness: 0.22,
       metalness: 0.08,
     });
-    this.ciliaMesh = new THREE.InstancedMesh(cilGeo, cilMat, totalCilia);
+    this.ihcCiliaMesh = new THREE.InstancedMesh(cilGeo, cilMat, this.cols * this.ihcCiliaPerCell);
+    this.ohcCiliaMesh = new THREE.InstancedMesh(
+      cilGeo,
+      cilMat.clone(),
+      this.ohcAnchors.length * this.ohcCiliaPerCell
+    );
 
-    // 5. 6 Bright Golden Auditory Nerve fibers + synaptic base glow strictly BELOW Basilar Membrane
-    for (let f = 0; f < 6; f++) {
-      const fz = THREE.MathUtils.lerp(-0.38, 0.38, f / 5);
+    // 6. Golden Afferent Cochlear Nerve Fibres originating directly from IHC synaptic bases (~95%)
+    for (let c = 0; c < this.cols; c++) {
+      const cx = this.colX[c];
       const pts = [
-        new THREE.Vector3(-0.92, -0.42, fz),
-        new THREE.Vector3(-0.12, -0.49, fz * 0.72),
-        new THREE.Vector3(0.72, -0.53, fz * 0.35),
-        new THREE.Vector3(1.32, -0.55, fz * 0.14),
+        new THREE.Vector3(cx, -0.288, this.ihcZ),
+        new THREE.Vector3(cx * 0.90 - 0.04, -0.41, this.ihcZ - 0.05),
+        new THREE.Vector3(cx * 0.52 - 0.36, -0.49, -0.50),
+        new THREE.Vector3(-1.18, -0.53, -0.56),
       ];
-      const fCurve = new THREE.CatmullRomCurve3(pts);
-      const fGeo = new THREE.TubeGeometry(fCurve, 28, 0.021, 8, false);
+      const curve = new THREE.CatmullRomCurve3(pts);
+      this.afferentCurves.push(curve);
+      const fGeo = new THREE.TubeGeometry(curve, 26, 0.0165, 8, false);
       const fMat = new THREE.MeshStandardMaterial({
         color: 0xfef08a,
         emissive: 0xf59e0b,
-        emissiveIntensity: 0.95,
+        emissiveIntensity: 0.88,
         roughness: 0.28,
       });
       this.group.add(new THREE.Mesh(fGeo, fMat));
     }
 
+    // Subtle minor outer spiral fibres (~5% OHC innervation shown very faintly for anatomical completeness)
+    for (let m = 0; m < 2; m++) {
+      const oz = m === 0 ? 0.14 : 0.34;
+      const minorPts = [
+        new THREE.Vector3(0.55 - m * 0.85, -0.26, oz),
+        new THREE.Vector3(0.05 - m * 0.35, -0.45, oz * 0.45 - 0.18),
+        new THREE.Vector3(-0.72, -0.51, -0.44),
+        new THREE.Vector3(-1.18, -0.53, -0.56),
+      ];
+      const mGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(minorPts), 22, 0.006, 6, false);
+      const mMat = new THREE.MeshStandardMaterial({
+        color: 0xfde68a,
+        emissive: 0xb45309,
+        emissiveIntensity: 0.35,
+        transparent: true,
+        opacity: 0.32,
+        depthWrite: false,
+      });
+      this.group.add(new THREE.Mesh(mGeo, mMat));
+    }
+
+    // Causal Action-Potential Sparks originating from IHC synapses during +Z excitatory half-cycles
     const spGeo = new THREE.SphereGeometry(0.028, 10, 10);
     const spMat = new THREE.MeshBasicMaterial({
       color: 0xfef08a,
@@ -590,8 +768,53 @@ export class CortiMicroStage {
     this.sparksMesh = new THREE.InstancedMesh(spGeo, spMat, this.sparkCount);
     this.sparksMesh.renderOrder = 9;
 
-    this.group.add(this.cellBodies, this.cellNuclei, this.ciliaMesh, this.sparksMesh);
+    this.group.add(
+      this.innerPillars,
+      this.outerPillars,
+      this.deitersCups,
+      this.ihcBodies,
+      this.ihcNuclei,
+      this.ihcSynapses,
+      this.ohcBodies,
+      this.ohcNuclei,
+      this.ihcCiliaMesh,
+      this.ohcCiliaMesh,
+      this.sparksMesh
+    );
     markNoAO(this.group);
+  }
+
+  private orientRodBetween(
+    a: THREE.Vector3,
+    b: THREE.Vector3,
+    radiusScale: number
+  ): void {
+    this.tmpVecA.addVectors(a, b).multiplyScalar(0.5);
+    this.tmpVecB.subVectors(b, a);
+    const len = Math.max(0.001, this.tmpVecB.length());
+    this.tmpVecB.normalize();
+    this.tmpQuat.setFromUnitVectors(this.upVec, this.tmpVecB);
+    this.tmpObj.position.copy(this.tmpVecA);
+    this.tmpObj.quaternion.copy(this.tmpQuat);
+    this.tmpObj.scale.set(radiusScale, len, radiusScale);
+    this.tmpObj.updateMatrix();
+  }
+
+  public getLabelAnchorsWorld(): CortiLabelAnchor[] {
+    const raw: { id: CortiLabelId; local: THREE.Vector3 }[] = [
+      { id: 'tectorial', local: new THREE.Vector3(0.08, 0.24 + this.lastTmY, 0.08 + this.lastTmZ) },
+      { id: 'stereocilia', local: new THREE.Vector3(-0.36, 0.11 + this.lastMidWave, 0.12) },
+      { id: 'ihc', local: new THREE.Vector3(-0.62, -0.15 + this.lastMidWave, this.ihcZ) },
+      { id: 'ohc', local: new THREE.Vector3(0.42, -0.14 + this.lastMidWave, 0.24) },
+      { id: 'tunnel', local: new THREE.Vector3(-0.12, -0.18 + this.lastMidWave * 0.5, -0.14) },
+      { id: 'deiters', local: new THREE.Vector3(0.64, -0.27 + this.lastMidWave * 0.5, 0.36) },
+      { id: 'basilar', local: new THREE.Vector3(0.76, -0.34 + this.lastMidWave, 0.52) },
+      { id: 'nerve', local: new THREE.Vector3(-0.62, -0.49, -0.50) },
+    ];
+    return raw.map((item) => ({
+      id: item.id,
+      pos: this.group.localToWorld(item.local.clone()),
+    }));
   }
 
   public update(
@@ -600,94 +823,265 @@ export class CortiMicroStage {
     dbAmp: number,
     driveScale: number,
     nihl: boolean,
-    motionEnabled: boolean
+    motionEnabled: boolean,
+    phaseMode: CortiPhaseMode = 'auto'
   ): void {
     if (!this.group.visible) return;
     const isHighNihl = nihl && frequencyHz >= 2500;
-    const waveAmp = (isHighNihl ? 0.025 : 0.088) * dbAmp * driveScale;
-    const phase = motionEnabled ? simTime * 1.35 : 0.4;
+    const waveAmp = (isHighNihl ? 0.026 : 0.082) * dbAmp * driveScale;
+
+    let phase: number;
+    if (phaseMode === 'peak') {
+      phase = Math.PI * 0.5;
+    } else if (phaseMode === 'trough') {
+      phase = -Math.PI * 0.5;
+    } else {
+      phase = motionEnabled ? simTime * 1.15 : this.lastPhase;
+    }
+    this.lastPhase = phase;
+
+    // Gentle spatial wave constant (0.42) so the microscopic patch oscillates nearly in phase
+    const kX = 0.42;
+    const globalWave = Math.sin(phase);
+    this.lastMidWave = globalWave * waveAmp * 0.85;
 
     if (this.basilarMesh) {
       const pos = this.basilarMesh.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
-        const yOff = Math.sin(x * 3.1 - phase) * waveAmp;
+        const yOff = Math.sin(phase - x * kX) * waveAmp;
         pos.setY(i, this.basilarBaseY[i] + yOff);
       }
       pos.needsUpdate = true;
       this.basilarMesh.geometry.computeVertexNormals();
     }
 
-    const globalShear = Math.sin(phase) * (isHighNihl ? 0.14 : 0.44) * Math.min(1.25, dbAmp * driveScale);
+    // Radial shear of Tectorial Membrane along +Z (excitatory) / -Z (inhibitory)
+    // TM follows BM vertical lift closely so OHC tips remain firmly embedded across Peak and Trough while IHC retains clear fluid gap
+    const radialShear = globalWave * (isHighNihl ? 0.14 : 0.62) * Math.min(1.25, dbAmp * driveScale);
+    this.lastTmZ = radialShear * 0.11;
+    this.lastTmY = this.lastMidWave * 0.72;
     if (this.tectorialMesh) {
-      this.tectorialMesh.position.x = globalShear * 0.15;
-      this.tectorialMesh.position.y = 0.165 + Math.cos(phase) * waveAmp * 0.20;
+      this.tectorialMesh.position.set(0, this.lastTmY, this.lastTmZ);
+    }
+    if (this.reticularMesh) {
+      this.reticularMesh.position.set(0, -0.052 + this.lastMidWave * 0.9, 0.01);
+    }
+    if (this.ihcCushionMesh) {
+      this.ihcCushionMesh.position.set(0, -0.292 + this.lastMidWave * 0.72, this.ihcZ);
     }
 
-    if (this.cellBodies && this.cellNuclei && this.ciliaMesh) {
+    // Pillar Cells forming the triangular Tunnel of Corti
+    if (this.innerPillars && this.outerPillars) {
+      for (let c = 0; c < this.cols; c++) {
+        const cx = this.colX[c];
+        const w = Math.sin(phase - cx * kX) * waveAmp;
+        const apex = new THREE.Vector3(cx, -0.048 + w * 0.85, -0.135);
+        const innerFoot = new THREE.Vector3(cx, -0.34 + w, -0.255);
+        const outerFoot = new THREE.Vector3(cx, -0.34 + w, -0.015);
+        this.orientRodBetween(innerFoot, apex, 1.0);
+        this.innerPillars.setMatrixAt(c, this.tmpObj.matrix);
+        this.orientRodBetween(outerFoot, apex, 1.0);
+        this.outerPillars.setMatrixAt(c, this.tmpObj.matrix);
+      }
+      this.innerPillars.instanceMatrix.needsUpdate = true;
+      this.outerPillars.instanceMatrix.needsUpdate = true;
+    }
+
+    // IHC (1 linear row at z = -0.38, fluid-gap stereocilia + basal synaptic boutons)
+    if (this.ihcBodies && this.ihcNuclei && this.ihcSynapses && this.ihcCiliaMesh) {
       let cilIdx = 0;
-      for (let idx = 0; idx < this.cellAnchors.length; idx++) {
-        const c = this.cellAnchors[idx];
-        const cellWave = Math.sin(c.x * 3.1 - phase);
-        const cellY = -0.17 + cellWave * waveAmp * 0.85;
+      for (let c = 0; c < this.cols; c++) {
+        const cx = this.colX[c];
+        const cellWave = Math.sin(phase - cx * kX);
+        const bmY = -0.34 + cellWave * waveAmp;
+        const cellY = bmY + 0.16; // bottom at bmY+0.055 inside inner cushion, apical plate at cellY+0.105
+        const cellBroken = isHighNihl && c < 4;
 
-        this.tmpObj.position.set(c.x, cellY, c.z);
-        this.tmpObj.rotation.set(0, 0, cellWave * 0.06);
-        this.tmpObj.scale.setScalar(isHighNihl && c.col < 4 ? 0.88 : 1.0);
+        this.tmpObj.position.set(cx, cellY, this.ihcZ);
+        this.tmpObj.rotation.set(cellWave * 0.04, 0, 0);
+        this.tmpObj.scale.setScalar(cellBroken ? 0.90 : 1.0);
         this.tmpObj.updateMatrix();
-        this.cellBodies.setMatrixAt(idx, this.tmpObj.matrix);
+        this.ihcBodies.setMatrixAt(c, this.tmpObj.matrix);
 
-        this.tmpObj.position.set(c.x, cellY - 0.03, c.z + 0.02);
-        this.tmpObj.scale.setScalar(0.95 + 0.15 * Math.max(0, cellWave));
+        const exc = cellBroken ? 0 : Math.max(0, cellWave) * dbAmp * driveScale;
+        const inh = cellBroken ? 0 : Math.max(0, -cellWave) * dbAmp * driveScale;
+
+        this.tmpObj.position.set(cx, cellY - 0.02, this.ihcZ);
+        this.tmpObj.rotation.set(0, 0, 0);
+        this.tmpObj.scale.setScalar(0.95 + 0.16 * Math.min(1, exc));
         this.tmpObj.updateMatrix();
-        this.cellNuclei.setMatrixAt(idx, this.tmpObj.matrix);
+        this.ihcNuclei.setMatrixAt(c, this.tmpObj.matrix);
 
-        const cellBroken = isHighNihl && c.col < 4;
-        for (let k = 0; k < this.ciliaPerCell; k++) {
-          const frac = k / (this.ciliaPerCell - 1);
-          const offX = (frac - 0.5) * 0.056;
-          const offZ = Math.abs(frac - 0.5) * 0.04 - 0.02;
-          const heightScale = (0.68 + 0.52 * frac) * (cellBroken ? 0.54 : 1.0);
-          const shearRot = cellBroken
-            ? 0.65 * Math.sin(k * 2.3 + c.col)
-            : (Math.sin(c.x * 3.1 - phase + 0.25) * 0.48 * dbAmp * driveScale);
+        // Synaptic bouton glows strictly on excitatory half-cycle (+Z)
+        this.tmpObj.position.set(cx, cellY - 0.112, this.ihcZ);
+        this.tmpObj.scale.setScalar(0.72 + 0.58 * Math.min(1, exc));
+        this.tmpObj.updateMatrix();
+        this.ihcSynapses.setMatrixAt(c, this.tmpObj.matrix);
+        this.tmpColor.copy(this.synDimCol).lerp(this.synHotCol, Math.min(1, exc * 1.15));
+        this.ihcSynapses.setColorAt(c, this.tmpColor);
 
-          this.tmpObj.position.set(c.x + offX, cellY + 0.11, c.z + offZ);
-          this.tmpObj.rotation.set(cellBroken ? 0.32 * Math.cos(k) : 0, 0, -shearRot);
+        // Linear row (3 along X x 3 radial ranks graded short -> tall along +Z, free beneath TM)
+        const shearRot = cellBroken
+          ? 0.55 * Math.sin(c * 1.9)
+          : cellWave * 0.44 * Math.min(1.25, dbAmp * driveScale);
+        for (let k = 0; k < this.ihcCiliaPerCell; k++) {
+          const xCol = k % 3;
+          const zRank = Math.floor(k / 3); // 0 (-Z short) .. 2 (+Z tall)
+          const offX = (xCol - 1) * 0.024;
+          const offZ = (zRank - 1) * 0.013;
+          const rankFrac = zRank / 2;
+          const heightScale = (0.40 + 0.24 * rankFrac) * (cellBroken ? 0.54 : 1.0);
+
+          this.tmpObj.position.set(cx + offX, cellY + 0.104, this.ihcZ + offZ);
+          this.tmpObj.rotation.set(
+            cellBroken ? 0.38 * Math.sin(k * 2.1 + c) : shearRot,
+            0,
+            cellBroken ? 0.28 * Math.cos(k + c) : 0
+          );
           this.tmpObj.scale.set(1, heightScale, 1);
           this.tmpObj.updateMatrix();
-          this.ciliaMesh.setMatrixAt(cilIdx, this.tmpObj.matrix);
+          this.ihcCiliaMesh.setMatrixAt(cilIdx, this.tmpObj.matrix);
 
           if (cellBroken) {
             this.tmpColor.copy(this.nihlCol);
+          } else if (exc > 0) {
+            this.tmpColor
+              .copy(this.neutralCilCol)
+              .lerp(this.excCilCol, Math.min(1, exc * 0.95))
+              .lerp(this.excGoldCol, Math.min(0.45, exc * 0.4));
           } else {
-            const exc = Math.max(0, Math.abs(Math.sin(c.x * 3.1 - phase)) * dbAmp);
-            this.tmpColor.copy(this.healthyCol).lerp(this.hotCol, Math.min(1, exc));
+            this.tmpColor.copy(this.neutralCilCol).lerp(this.inhCilCol, Math.min(0.7, inh * 0.75));
           }
-          this.ciliaMesh.setColorAt(cilIdx, this.tmpColor);
+          this.ihcCiliaMesh.setColorAt(cilIdx, this.tmpColor);
           cilIdx++;
         }
       }
-      this.cellBodies.instanceMatrix.needsUpdate = true;
-      this.cellNuclei.instanceMatrix.needsUpdate = true;
-      this.ciliaMesh.instanceMatrix.needsUpdate = true;
-      if (this.ciliaMesh.instanceColor) this.ciliaMesh.instanceColor.needsUpdate = true;
+      this.ihcBodies.instanceMatrix.needsUpdate = true;
+      this.ihcNuclei.instanceMatrix.needsUpdate = true;
+      this.ihcSynapses.instanceMatrix.needsUpdate = true;
+      if (this.ihcSynapses.instanceColor) this.ihcSynapses.instanceColor.needsUpdate = true;
+      this.ihcCiliaMesh.instanceMatrix.needsUpdate = true;
+      if (this.ihcCiliaMesh.instanceColor) this.ihcCiliaMesh.instanceColor.needsUpdate = true;
     }
 
-    if (this.sparksMesh) {
-      const rate = (isHighNihl ? 0.18 : 1.0) * driveScale * Math.max(0.25, dbAmp);
-      for (let i = 0; i < this.sparkCount; i++) {
-        const fiber = i % 6;
-        const fz = THREE.MathUtils.lerp(-0.38, 0.38, fiber / 5);
-        const p = ((motionEnabled ? simTime * (0.42 + 0.22 * rate) : 0.22) + i / this.sparkCount) % 1.0;
-        const px = THREE.MathUtils.lerp(-0.88, 1.32, p);
-        // Strictly beneath hair cell synaptic bases (-0.28 -> -0.55 along nerve bundle)
-        const py = THREE.MathUtils.lerp(-0.42, -0.55, p) + (p < 0.14 ? (1 - p / 0.14) * 0.11 : 0);
-        const pz = fz * THREE.MathUtils.lerp(1.0, 0.14, p);
-        this.tmpObj.position.set(px, py, pz);
-        this.tmpObj.scale.setScalar((0.35 + 0.65 * Math.sin(p * Math.PI)) * (0.78 + 0.65 * rate));
+    // OHC (3 rows at z = +0.08..+0.40, seated in Deiters' cups, V-shaped cilia embedded into TM, subtle electromotility)
+    if (this.ohcBodies && this.ohcNuclei && this.deitersCups && this.ohcCiliaMesh) {
+      let cilIdx = 0;
+      for (let idx = 0; idx < this.ohcAnchors.length; idx++) {
+        const a = this.ohcAnchors[idx];
+        const cellWave = Math.sin(phase - a.x * kX);
+        const bmY = -0.34 + cellWave * waveAmp;
+        const cellBroken = isHighNihl && a.col < 4;
+        const exc = cellBroken ? 0 : Math.max(0, cellWave) * dbAmp * driveScale;
+        const inh = cellBroken ? 0 : Math.max(0, -cellWave) * dbAmp * driveScale;
+
+        // Deiters' supporting cup grounded firmly on BM
+        this.tmpObj.position.set(a.x, bmY, a.z);
+        this.tmpObj.rotation.set(0, 0, 0);
+        this.tmpObj.scale.setScalar(1.0);
         this.tmpObj.updateMatrix();
-        this.sparksMesh.setMatrixAt(i, this.tmpObj.matrix);
+        this.deitersCups.setMatrixAt(idx, this.tmpObj.matrix);
+
+        // OHC electromotile length modulation (~8% contraction on excitatory half-cycle)
+        const motileScaleY = cellBroken ? 0.88 : 1.0 - 0.085 * Math.min(1, exc) + 0.05 * Math.min(1, inh);
+        const cellY = bmY + 0.195;
+        this.tmpObj.position.set(a.x, cellY, a.z);
+        this.tmpObj.rotation.set(cellWave * 0.05, 0, 0);
+        this.tmpObj.scale.set(cellBroken ? 0.88 : 1.0, motileScaleY, cellBroken ? 0.88 : 1.0);
+        this.tmpObj.updateMatrix();
+        this.ohcBodies.setMatrixAt(idx, this.tmpObj.matrix);
+
+        this.tmpObj.position.set(a.x, cellY - 0.015, a.z);
+        this.tmpObj.rotation.set(0, 0, 0);
+        this.tmpObj.scale.setScalar(0.95 + 0.12 * Math.min(1, exc));
+        this.tmpObj.updateMatrix();
+        this.ohcNuclei.setMatrixAt(idx, this.tmpObj.matrix);
+
+        // V-shaped stereocilia staircase pointing +Z, tallest tips embedded in tectorial membrane
+        const shearRot = cellBroken
+          ? 0.58 * Math.sin(a.col * 2.1 + a.row)
+          : cellWave * 0.44 * Math.min(1.25, dbAmp * driveScale);
+        const topPlateY = cellY + 0.092 * motileScaleY;
+        for (let k = 0; k < this.ohcCiliaPerCell; k++) {
+          const frac = k / (this.ohcCiliaPerCell - 1);
+          const vDepth = 1.0 - Math.abs(frac - 0.5) * 2.0; // 0 at outer wings (-Z), 1 at central V-apex (+Z)
+          const offX = (frac - 0.5) * 0.056;
+          const offZ = vDepth * 0.032 - 0.014;
+          const heightScale = (0.86 + 0.56 * vDepth) * (cellBroken ? 0.52 : 1.0);
+
+          this.tmpObj.position.set(a.x + offX, topPlateY, a.z + offZ);
+          this.tmpObj.rotation.set(
+            cellBroken ? 0.36 * Math.cos(k + a.col) : shearRot,
+            0,
+            cellBroken ? 0.25 * Math.sin(k * 1.7) : 0
+          );
+          this.tmpObj.scale.set(1, heightScale, 1);
+          this.tmpObj.updateMatrix();
+          this.ohcCiliaMesh.setMatrixAt(cilIdx, this.tmpObj.matrix);
+
+          if (cellBroken) {
+            this.tmpColor.copy(this.nihlCol);
+          } else if (exc > 0) {
+            this.tmpColor.copy(this.neutralCilCol).lerp(this.excCilCol, Math.min(1, exc * 0.90));
+          } else {
+            this.tmpColor.copy(this.neutralCilCol).lerp(this.inhCilCol, Math.min(0.7, inh * 0.75));
+          }
+          this.ohcCiliaMesh.setColorAt(cilIdx, this.tmpColor);
+          cilIdx++;
+        }
+      }
+      this.deitersCups.instanceMatrix.needsUpdate = true;
+      this.ohcBodies.instanceMatrix.needsUpdate = true;
+      this.ohcNuclei.instanceMatrix.needsUpdate = true;
+      this.ohcCiliaMesh.instanceMatrix.needsUpdate = true;
+      if (this.ohcCiliaMesh.instanceColor) this.ohcCiliaMesh.instanceColor.needsUpdate = true;
+    }
+
+    // Causal Golden Sparks propagating from IHC synaptic bases only during excitatory half-cycles
+    if (this.sparksMesh) {
+      const rate = (isHighNihl ? 0.22 : 1.0) * driveScale * Math.max(0.25, dbAmp);
+      let sIdx = 0;
+      for (let f = 0; f < this.cols; f++) {
+        const curve = this.afferentCurves[f];
+        const cx = this.colX[f];
+        const fibreMuted = isHighNihl && f < 4;
+        for (let slot = 0; slot < this.sparksPerFibre; slot++) {
+          let t: number;
+          if (phaseMode === 'peak') {
+            t = 0.03 + slot * 0.11; // crisp burst emerging directly from glowing IHC synapse at peak
+          } else if (phaseMode === 'trough') {
+            t = 0.0;
+          } else {
+            const speed = 0.36 + 0.18 * rate;
+            t = (((motionEnabled ? simTime : 0.45) * speed + slot / this.sparksPerFibre + f * 0.09) % 1.0);
+          }
+
+          // Retarded causal birth phase at IHC synapse when spark left base
+          const birthWave =
+            phaseMode === 'peak'
+              ? 1.0
+              : phaseMode === 'trough'
+              ? -1.0
+              : Math.sin(phase - t * 2.45 - cx * kX);
+
+          const amplitude = birthWave * dbAmp * driveScale;
+          // Higher sound volume lowers firing threshold slightly -> higher spark density & larger pulses
+          const densityThreshold = Math.max(0.06, 0.34 - dbAmp * 0.24);
+          if (fibreMuted || birthWave <= densityThreshold || amplitude <= 0.05) {
+            this.tmpObj.position.set(cx, -0.5, -0.5);
+            this.tmpObj.scale.setScalar(0);
+          } else {
+            curve.getPoint(t, this.tmpVecA);
+            const env = Math.sin(Math.min(1, t) * Math.PI);
+            const sz = (0.45 + 0.65 * Math.min(1, amplitude)) * (0.65 + 0.45 * env);
+            this.tmpObj.position.copy(this.tmpVecA);
+            this.tmpObj.rotation.set(0, 0, 0);
+            this.tmpObj.scale.setScalar(sz);
+          }
+          this.tmpObj.updateMatrix();
+          this.sparksMesh.setMatrixAt(sIdx++, this.tmpObj.matrix);
+        }
       }
       this.sparksMesh.instanceMatrix.needsUpdate = true;
     }
