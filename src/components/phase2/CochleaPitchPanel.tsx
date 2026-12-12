@@ -115,8 +115,8 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
       ? (Math.log10(secondFrequencyHz) - Math.log10(100)) / (Math.log10(8000) - Math.log10(100))
       : 0.25;
   const magDamaged = isNihl && frequencyHz >= 2500;
-  const magOsc = motionEnabled && !magDamaged ? Math.sin(animT * 3.2) : 0;
-  const magSparkOn = motionEnabled && !magDamaged && Math.abs(magOsc) > 0.35;
+  const magOsc = motionEnabled && !magDamaged ? Math.sin(animT * 1.8) : 0;
+  const magSparkOn = motionEnabled && !magDamaged && magOsc > 0.25;
 
   const tonotopicTicks = [
     { hz: '20 kHz', u: freqToBasilarNorm(20000), col: '#fb7185' },
@@ -664,23 +664,87 @@ export const CochleaPitchPanel: React.FC<CochleaPitchPanelProps> = ({
           padding: '7px 9px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '6px', flexWrap: 'wrap' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '10.8px', fontWeight: 700, color: magDamaged ? '#fca5a5' : '#7dd3fc' }}>
-            <Microscope size={13} />
-            {lang === 'zh' ? '顯微放大：柯蒂氏器橫切面與毛細胞纖毛彎曲' : 'Micro-View: Organ of Corti Stereocilia Shearing'}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: '4px',
+            gap: '8px',
+            flexWrap: 'nowrap',
+            minHeight: '20px',
+          }}
+        >
+          <span
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
+              fontSize: '10.8px',
+              fontWeight: 700,
+              color: magDamaged ? '#fca5a5' : '#7dd3fc',
+              minWidth: 0,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            <Microscope size={13} style={{ flexShrink: 0 }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {lang === 'zh' ? '顯微放大：柯蒂氏器橫切面' : 'Micro-View: Organ of Corti'}
+            </span>
           </span>
-          <span className="mono" style={{ fontSize: '10px', color: magDamaged ? '#f87171' : magSparkOn ? '#fde047' : '#94a3b8' }}>
+          <span
+            className="mono"
+            data-testid="corti-2d-status"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+              padding: '2px 7px',
+              borderRadius: '999px',
+              fontSize: '10px',
+              background: magDamaged
+                ? 'rgba(127, 29, 29, 0.35)'
+                : !motionEnabled
+                ? 'rgba(30, 41, 59, 0.7)'
+                : 'rgba(15, 23, 42, 0.78)',
+              border: `1px solid ${
+                magDamaged
+                  ? 'rgba(248, 113, 113, 0.45)'
+                  : magSparkOn
+                  ? 'rgba(253, 224, 71, 0.55)'
+                  : 'rgba(148, 163, 184, 0.25)'
+              }`,
+              color: magDamaged ? '#fca5a5' : !motionEnabled ? '#94a3b8' : '#fef08a',
+              transition: 'border-color 180ms ease',
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                flexShrink: 0,
+                backgroundColor: magDamaged ? '#f87171' : magSparkOn ? '#fde047' : '#64748b',
+                boxShadow: !magDamaged && magSparkOn ? '0 0 6px rgba(253, 224, 71, 0.85)' : 'none',
+                transition: 'background-color 180ms ease, box-shadow 180ms ease',
+              }}
+            />
             {magDamaged
               ? lang === 'zh'
-                ? '纖毛受損倒伏 · 無電訊號'
+                ? '纖毛受損 · 無訊號'
                 : 'Damaged · No Signal'
-              : magSparkOn
+              : !motionEnabled
               ? lang === 'zh'
-                ? '纖毛剪力彎曲 → 放電脈衝'
-                : 'Shearing → Action Potential!'
+                ? '已暫停'
+                : 'Paused'
               : lang === 'zh'
-              ? '靜止平衡位置'
-              : 'Resting'}
+              ? '剪力彎曲 → 脈衝'
+              : 'Shearing → Firing'}
           </span>
         </div>
 
