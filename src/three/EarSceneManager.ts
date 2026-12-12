@@ -2171,10 +2171,15 @@ export class EarSceneManager {
       } else if (this.regionGlow) {
         const reg = EAR_PARTS[id].region;
         if (reg === this.regionGlow) {
-          mat.emissive.setHex(
-            this.regionGlow === 'outer' ? 0xf59e0b : this.regionGlow === 'middle' ? 0x38bdf8 : 0x2dd4bf
-          );
-          mat.emissiveIntensity = 0.42;
+          if (id === 'Pinna' && this.regionGlow === 'outer') {
+            mat.emissive.setHex(0xd97757);
+            mat.emissiveIntensity = 0.08;
+          } else {
+            mat.emissive.setHex(
+              this.regionGlow === 'outer' ? 0xf59e0b : this.regionGlow === 'middle' ? 0x38bdf8 : 0x2dd4bf
+            );
+            mat.emissiveIntensity = 0.42;
+          }
         } else {
           mat.emissive.setHex(0x000000);
           mat.emissiveIntensity = 0.0;
@@ -2233,8 +2238,13 @@ export class EarSceneManager {
           mat.emissiveIntensity = 0.25 + 0.65 * Math.min(1.2, this.pressureGainFactor);
         }
       } else if (this.highlightedParts.has(id)) {
-        mat.emissive.setHex(0xf59e0b);
-        mat.emissiveIntensity = 0.45;
+        if (id === 'Pinna') {
+          mat.emissive.setHex(0x000000);
+          mat.emissiveIntensity = 0.0;
+        } else {
+          mat.emissive.setHex(0xf59e0b);
+          mat.emissiveIntensity = 0.45;
+        }
       } else if (id === this.hoveredId) {
         mat.emissive.setHex(0x38bdf8);
         mat.emissiveIntensity = 0.30;
