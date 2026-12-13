@@ -35,4 +35,4 @@ node scripts/verify_site_check.mjs
 |---|---|---|
 | `public/models/human_ear.glb`, `public/models/brain_cortex.glb`, `public/textures/pinna_thickness.png` | Derived from [Z-Anatomy](https://www.z-anatomy.com/) / BodyParts3D (DBCLS) | CC BY-SA 4.0 |
 | `public/draco/*` | Google Draco (`three/examples/jsm/libs/draco/gltf/`) | Apache-2.0 |
-| `public/audio/tour_*_zh.mp3`, `public/audio/tour_*_en.mp3` | Synthesized with MiniMax `speech-2.8-hd` (`Cantonese_ProfessionalHost` / `WiseScholar`) | Included for non-commercial & open educational distribution under repo terms |
+| `public/audio/tour_zh/*.mp3`, `public/audio/tour_en/*.mp3` | Synthesized with MiniMax `speech-2.8-hd` (`Cantonese_ProfessionalHost (F)` / `WiseScholar`) | Included for non-commercial & open educational distribution under repo terms |

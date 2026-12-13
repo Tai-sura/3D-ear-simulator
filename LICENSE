@@ -39,6 +39,6 @@ Third-Party Assets & Libraries Notice
    Google Draco, licensed under the Apache License, Version 2.0
    (https://www.apache.org/licenses/LICENSE-2.0).
 
-3. Guided Tour Narration Audio (`public/audio/*.mp3`):
+3. Guided Tour Narration Audio (`public/audio/tour_zh/*.mp3`, `public/audio/tour_en/*.mp3`):
    Pre-rendered instructional narration generated via MiniMax Speech 2.8 HD
-   (`Cantonese_ProfessionalHost` and `WiseScholar`) for HKDSE educational use.
+   (`Cantonese_ProfessionalHost (F)` and `WiseScholar`) for HKDSE educational use.

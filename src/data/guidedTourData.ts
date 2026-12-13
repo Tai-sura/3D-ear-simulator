@@ -90,8 +90,8 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
       en: 'The ear divides into outer, middle, and inner regions — capturing sound waves, amplifying pressure in the middle ear, then turning them into electrical impulses and balance signals in the inner ear.',
     },
     keywords: {
-      zh: ['外耳', '中耳', '內耳', '機械振動', '電神經脈衝'],
-      en: ['outer', 'middle', 'inner', 'mechanical vibration', 'electrical impulses'],
+      zh: ['外耳', '中耳', '內耳', '放大壓強', '電神經脈衝'],
+      en: ['outer', 'middle', 'inner', 'amplifying pressure', 'electrical impulses'],
     },
     viewMode: 'cutaway',
     microView: 'ear',
