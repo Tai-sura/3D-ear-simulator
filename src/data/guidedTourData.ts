@@ -79,15 +79,15 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
   {
     id: 'overview',
     index: 0,
-    durationSec: 11,
-    durationSecEn: 10,
+    durationSec: 12,
+    durationSecEn: 13,
     audioZh: 'audio/tour_zh/01-overview.mp3',
     audioEn: 'audio/tour_en/01-overview.mp3',
     title: { zh: '三部分構造總覽', en: 'Three Regions of the Ear' },
     badge: { zh: '1/7 · 總覽', en: '1/7 · Overview' },
     subtitle: {
-      zh: '人耳分為外耳、中耳與內耳三部分：先收集並放大聲波機械振動，再在內耳轉為電神經脈衝與平衡訊號。',
-      en: 'The ear divides into outer, middle, and inner regions—capturing sound waves, amplifying mechanical vibration, and generating electrical impulses.',
+      zh: '人耳分為外耳、中耳與內耳三部分：先收集聲波，經中耳放大壓強，再在內耳轉為電神經脈衝與平衡訊號。',
+      en: 'The ear divides into outer, middle, and inner regions — capturing sound waves, amplifying pressure in the middle ear, then turning them into electrical impulses and balance signals in the inner ear.',
     },
     keywords: {
       zh: ['外耳', '中耳', '內耳', '機械振動', '電神經脈衝'],
@@ -139,14 +139,14 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
   {
     id: 'ossicles',
     index: 2,
-    durationSec: 16,
-    durationSecEn: 16,
+    durationSec: 13,
+    durationSecEn: 12,
     audioZh: 'audio/tour_zh/03-ossicles.mp3',
     audioEn: 'audio/tour_en/03-ossicles.mp3',
     title: { zh: '聽小骨 26× 壓強放大', en: 'Ossicles 26× Amplification' },
     badge: { zh: '3/7 · 中耳槓桿', en: '3/7 · Middle Ear' },
     subtitle: {
-      zh: '懸吊於韌帶支點的錘骨、砧骨與鐙骨以 1.3× 槓桿結合 20× 鼓膜／卵圓窗面積比（P = F/A），將液體介面壓強放大 26 倍！',
+      zh: '懸吊於韌帶支點的錘骨、砧骨與鐙骨以 1.3× 槓桿結合 20× 鼓膜與卵圓窗面積比（P = F/A），將液體介面壓強放大 26 倍！',
       en: 'Suspended by ligaments, the malleus, incus, and stapes pair a 1.3× lever with a 20× area ratio (P = F/A) to amplify oval-window pressure 26×.',
     },
     keywords: {
@@ -235,7 +235,7 @@ export const GUIDED_TOUR_STAGES: TourStage[] = [
   {
     id: 'brainCortex',
     index: 6,
-    durationSec: 11,
+    durationSec: 12,
     durationSecEn: 9,
     audioZh: 'audio/tour_zh/07-brainCortex.mp3',
     audioEn: 'audio/tour_en/07-brainCortex.mp3',
