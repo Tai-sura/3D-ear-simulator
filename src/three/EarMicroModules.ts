@@ -294,7 +294,7 @@ export class BalanceFluidModule {
   private tmpObj = new THREE.Object3D();
   private tmpVec = new THREE.Vector3();
   private beadCount = 16;
-  private vestCount = 14;
+  private vestCount = 8;
 
   public build(
     canalMeshes: Partial<Record<Exclude<BalanceAxis, 'none'>, THREE.Mesh>>,
@@ -380,7 +380,7 @@ export class BalanceFluidModule {
     return this.canalAnchors.get(partId);
   }
 
-  public update(simTime: number, balanceAxis: BalanceAxis, motionEnabled: boolean): void {
+  public update(simTime: number, pulseTime: number, balanceAxis: BalanceAxis, motionEnabled: boolean): void {
     const activeColorHex: Record<Exclude<BalanceAxis, 'none'>, number> = {
       pitch: 0x38bdf8,
       yaw: 0x2dd4bf,
@@ -419,7 +419,7 @@ export class BalanceFluidModule {
         mat.emissive.setHex(activeColorHex[balanceAxis]);
         for (let i = 0; i < this.vestCount; i++) {
           const fiber = (i % 3) - 1;
-          const phase = ((motionEnabled ? simTime * 0.56 : 0.25) + i / this.vestCount) % 1.0;
+          const phase = ((motionEnabled ? pulseTime * 0.42 : 0.25) + i / this.vestCount) % 1.0;
           if (this.vestCurve) {
             this.vestCurve.getPoint(phase, this.tmpVec);
           } else {
@@ -1123,6 +1123,8 @@ export class BrainCortexModule {
   private beadCurves: THREE.CatmullRomCurve3[] = [];
   private createdTextures: THREE.Texture[] = [];
   private tmpObj = new THREE.Object3D();
+  private tmpLookAhead = new THREE.Vector3();
+  private readonly beadCount = 8;
 
   private createStriatedNerveTextures(
     darkRgb: [number, number, number],
@@ -1488,8 +1490,9 @@ export class BrainCortexModule {
     this.cortexRimMesh.userData.noAO = true;
     this.cortexRimMesh.renderOrder = 12;
 
-    // 5. 18 ascending golden action-potential impulse beads along ascending pathway
+    // 5. Ascending golden action-potential impulse comets along ascending pathway (Nyquist-safe speed/spacing)
     const bGeo = new THREE.SphereGeometry(0.015, 10, 10);
+    bGeo.scale(0.84, 0.84, 2.15);
     const bMat = new THREE.MeshBasicMaterial({
       color: 0xfef08a,
       transparent: true,
@@ -1498,7 +1501,8 @@ export class BrainCortexModule {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    this.ascendingBeads = new THREE.InstancedMesh(bGeo, bMat, 18);
+    this.ascendingBeads = new THREE.InstancedMesh(bGeo, bMat, this.beadCount);
+    this.ascendingBeads.name = 'Brain_Ascending_Pulses';
     this.ascendingBeads.userData.noAO = true;
     this.ascendingBeads.renderOrder = 13;
 
@@ -1508,10 +1512,10 @@ export class BrainCortexModule {
     this.group.add(nerveBridge, pathwayTube, ...this.relayMeshes, this.cortexRimMesh, this.ascendingBeads);
   }
 
-  public update(simTime: number, pulseStrength: number, hotPulse: boolean, motionEnabled: boolean): void {
+  public update(pulseTime: number, pulseStrength: number, hotPulse: boolean, motionEnabled: boolean): void {
     if (!this.group.visible) return;
     const boost = hotPulse ? 1.5 : 1.0;
-    const osc = 0.84 + 0.16 * Math.sin(simTime * 1.8);
+    const osc = 0.84 + 0.16 * Math.sin(pulseTime * 2.4);
 
     if (this.temporalMat) {
       this.temporalMat.emissiveIntensity = THREE.MathUtils.clamp((0.28 + 0.42 * pulseStrength) * boost * osc, 0.22, 1.05);
@@ -1521,21 +1525,23 @@ export class BrainCortexModule {
     }
     for (let idx = 0; idx < this.relayMeshes.length; idx++) {
       const m = this.relayMeshes[idx];
-      const wave = 0.85 + 0.22 * Math.sin(simTime * 2.6 - idx * 1.1);
+      const wave = 0.85 + 0.22 * Math.sin(pulseTime * 3.0 - idx * 1.1);
       m.scale.setScalar(wave * (0.85 + 0.25 * pulseStrength));
       (m.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.clamp(0.55 + 0.35 * pulseStrength * boost, 0.4, 0.95);
     }
     if (this.cortexRimMesh && this.cortexRimMat) {
-      const s = 0.92 + 0.22 * Math.sin(simTime * 2.0) * boost;
+      const s = 0.92 + 0.22 * Math.sin(pulseTime * 2.2) * boost;
       this.cortexRimMesh.scale.setScalar(s);
       this.cortexRimMat.opacity = THREE.MathUtils.clamp(0.32 + 0.45 * pulseStrength * boost, 0.25, 0.88);
     }
     if (this.ascendingBeads && this.beadCurves[0]) {
       const curve = this.beadCurves[0];
-      for (let i = 0; i < 18; i++) {
-        const u = ((motionEnabled ? simTime * (0.38 + 0.16 * pulseStrength) : 0.28) + i / 18) % 1.0;
+      for (let i = 0; i < this.beadCount; i++) {
+        const u = ((motionEnabled ? pulseTime * (0.28 + 0.12 * pulseStrength) : 0.28) + i / this.beadCount) % 1.0;
         curve.getPoint(u, this.tmpObj.position);
-        this.tmpObj.scale.setScalar(Math.sin(u * Math.PI) * (0.72 + 0.55 * pulseStrength * boost));
+        curve.getPoint(Math.min(1, u + 0.02), this.tmpLookAhead);
+        this.tmpObj.lookAt(this.tmpLookAhead);
+        this.tmpObj.scale.setScalar(Math.sin(u * Math.PI) * (0.78 + 0.52 * pulseStrength * boost));
         this.tmpObj.updateMatrix();
         this.ascendingBeads.setMatrixAt(i, this.tmpObj.matrix);
       }

@@ -272,6 +272,7 @@ export class EarSceneManager {
 
   private timer = new THREE.Timer();
   private simTime = 0;
+  private pulseTime = 0;
   private raycaster = new THREE.Raycaster();
   private pointerNDC = new THREE.Vector2(-99, -99);
   private isPointerDown = false;
@@ -749,7 +750,7 @@ export class EarSceneManager {
   private setupNeuralImpulses(): void {
     const geo = new THREE.SphereGeometry(0.014, 12, 10);
     geo.scale(0.76, 0.76, 2.35);
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 8; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: i % 2 === 0 ? 0xfde047 : 0xc084fc,
         transparent: true,
@@ -757,7 +758,8 @@ export class EarSceneManager {
         depthWrite: false,
       });
       const orb = new THREE.Mesh(geo, mat);
-      orb.position.set(0.75 + i * 0.05, 0.08, 0.14);
+      orb.name = `Auditory_Nerve_Pulse_${i}`;
+      orb.position.set(0.75 + i * 0.09, 0.08, 0.14);
       orb.renderOrder = 10;
       orb.userData.noAO = true;
       this.neuralGroup.add(orb);
@@ -2493,6 +2495,7 @@ export class EarSceneManager {
       }
 
       this.simTime += dt * this.motionSpeed * 12.0 * freqFactor;
+      this.pulseTime += dt * THREE.MathUtils.clamp(0.45 + this.motionSpeed * 0.95, 0.45, 1.4);
       const s = Math.sin(this.simTime);
 
       if (!prof.bypassOuterMiddle) {
@@ -2708,7 +2711,7 @@ export class EarSceneManager {
 
           const slotCount = dualActive ? Math.ceil(this.neuralPulses.length / 2) : this.neuralPulses.length;
           const slotIdx = dualActive ? Math.floor(i / 2) : i;
-          const phase = (this.simTime * (0.28 + 0.16 * streamStrength) + slotIdx / slotCount) % 1.0;
+          const phase = (this.pulseTime * (0.34 + 0.14 * streamStrength) + slotIdx / slotCount) % 1.0;
 
           if (activeCurve) {
             activeCurve.getPoint(phase, this.tmpPulsePt);
@@ -2731,7 +2734,7 @@ export class EarSceneManager {
         for (let i = 0; i < this.neuralPulses.length; i++) {
           const orb = this.neuralPulses[i];
           const fiberIdx = i % 3;
-          const phase = (this.simTime * (0.32 + 0.18 * pulseStrength) + i / this.neuralPulses.length) % 1.0;
+          const phase = (this.pulseTime * (0.34 + 0.14 * pulseStrength) + i / this.neuralPulses.length) % 1.0;
           if (baseCurve) {
             baseCurve.getPoint(phase, this.tmpPulsePt);
             baseCurve.getPoint(Math.min(1, phase + 0.025), this.tmpLookAhead);
@@ -2787,7 +2790,7 @@ export class EarSceneManager {
         this.basilarUniforms.uActive.value,
         prof.highFreqLoss
       );
-      this.balanceFluid.update(this.simTime, this.balanceAxis, true);
+      this.balanceFluid.update(this.simTime, this.pulseTime, this.balanceAxis, true);
       this.cortiStage.update(
         this.simTime,
         this.frequencyHz,
@@ -2798,7 +2801,7 @@ export class EarSceneManager {
         this.cortiPhaseMode
       );
       this.brainCortex.update(
-        this.simTime,
+        this.pulseTime,
         pulseStrength,
         this.singlePulseActive && this.singlePulseProgress >= 0.72,
         true
@@ -2820,7 +2823,7 @@ export class EarSceneManager {
       if (incus) {
         incus.mesh.rotation.z = incus.baseRotation.z + incusBulgeRot;
       }
-      this.balanceFluid.update(this.simTime, this.balanceAxis, false);
+      this.balanceFluid.update(this.simTime, this.pulseTime, this.balanceAxis, false);
       this.cortiStage.update(
         this.simTime,
         this.frequencyHz,
@@ -2830,7 +2833,7 @@ export class EarSceneManager {
         false,
         this.cortiPhaseMode
       );
-      this.brainCortex.update(this.simTime, 0.5, false, false);
+      this.brainCortex.update(this.pulseTime, 0.5, false, false);
       this.middleEarDynamics.update(this.simTime, this.eustachianMode, false);
     }
 
